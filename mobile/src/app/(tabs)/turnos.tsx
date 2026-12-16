@@ -1,0 +1,135 @@
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { Alert, FlatList, Platform, RefreshControl, View } from 'react-native';
+
+import { colors, space } from '@/components/theme';
+import { Badge, Body, Button, Card, EmptyState, ErrorState, Loading, Muted, Subtitle } from '@/components/ui';
+import { get, post } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
+import { formatDateLong, formatMoney, formatTime, STATUS_LABEL } from '@/lib/format';
+import type { BookingDetail } from '@/lib/types';
+import { useRequest } from '@/lib/use-request';
+
+function confirmAsync(title: string, msg: string): Promise<boolean> {
+  if (Platform.OS === 'web') return Promise.resolve(globalThis.confirm?.(`${title}\n\n${msg}`) ?? false);
+  return new Promise((resolve) =>
+    Alert.alert(title, msg, [
+      { text: 'No', style: 'cancel', onPress: () => resolve(false) },
+      { text: 'Sí, cancelar', style: 'destructive', onPress: () => resolve(true) },
+    ]),
+  );
+}
+
+export default function MyBookings() {
+  const { user, loading: authLoading } = useAuth();
+  const [busy, setBusy] = useState<string | null>(null);
+  const { data, error, loading, reload } = useRequest(
+    () => (user ? get<BookingDetail[]>('/me/bookings') : Promise.resolve([])),
+    [user?.id],
+  );
+  useFocusEffect(
+    useCallback(() => {
+      if (user) void reload();
+    }, [user, reload]),
+  );
+
+  if (authLoading) return <Loading />;
+  if (!user)
+    return (
+      <View style={{ flex: 1, backgroundColor: colors.background }}>
+        <EmptyState
+          icon="calendar-outline"
+          title="Tus turnos"
+          text="Ingresá para ver y gestionar tus reservas."
+        />
+        <View style={{ padding: space.lg }}>
+          <Button title="Ingresar" onPress={() => router.push('/login')} />
+        </View>
+      </View>
+    );
+  if (error && !data) return <ErrorState message={error} onRetry={reload} />;
+
+  async function cancel(b: BookingDetail) {
+    if (!(await confirmAsync('Cancelar turno', `${b.service_name} en ${b.salon_name}`))) return;
+    setBusy(b.id);
+    try {
+      await post(`/me/bookings/${b.id}/cancel`);
+      await reload();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'Error';
+      if (Platform.OS === 'web') globalThis.alert?.(msg);
+      else Alert.alert('No se pudo cancelar', msg);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <FlatList
+      style={{ backgroundColor: colors.background }}
+      contentContainerStyle={{ padding: space.lg, gap: space.md, flexGrow: 1 }}
+      data={data ?? []}
+      keyExtractor={(b) => b.id}
+      refreshControl={<RefreshControl refreshing={loading && !!data} onRefresh={reload} />}
+      ListEmptyComponent={
+        loading ? (
+          <Loading />
+        ) : (
+          <EmptyState
+            icon="sparkles-outline"
+            title="No tenés turnos próximos"
+            text="Explorá salones y reservá."
+          />
+        )
+      }
+      renderItem={({ item: b }) => {
+        const active = b.status === 'confirmed' || b.status === 'pending_deposit';
+        return (
+          <Card style={{ gap: space.xs, opacity: active ? 1 : 0.6 }}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Muted>{b.salon_name}</Muted>
+              <Badge
+                label={STATUS_LABEL[b.status]}
+                tone={
+                  b.status === 'confirmed' ? 'success' : b.status === 'pending_deposit' ? 'warning' : 'danger'
+                }
+              />
+            </View>
+            <Subtitle>{b.service_name}</Subtitle>
+            <Body>
+              {formatDateLong(b.starts_at, b.salon_timezone)} · {formatTime(b.starts_at, b.salon_timezone)} h
+            </Body>
+            <Muted>
+              Con {b.staff_name} · {formatMoney(b.price_cents)}
+            </Muted>
+            {b.status === 'pending_deposit' ? (
+              <Muted style={{ color: colors.warning }}>
+                Seña pendiente: {formatMoney(b.deposit_cents)}
+                {b.hold_expires_at
+                  ? ` · reservado hasta las ${formatTime(b.hold_expires_at, b.salon_timezone)}`
+                  : ''}
+              </Muted>
+            ) : null}
+            {active ? (
+              <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.sm }}>
+                <Button
+                  title="Ver salón"
+                  variant="secondary"
+                  style={{ flex: 1 }}
+                  onPress={() => router.push(`/salon/${b.salon_slug}`)}
+                />
+                <Button
+                  title="Cancelar"
+                  variant="danger"
+                  style={{ flex: 1 }}
+                  loading={busy === b.id}
+                  onPress={() => cancel(b)}
+                />
+              </View>
+            ) : null}
+          </Card>
+        );
+      }}
+    />
+  );
+}

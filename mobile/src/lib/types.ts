@@ -1,0 +1,98 @@
+export type Role = 'client' | 'owner' | 'admin';
+
+export interface User {
+  id: string;
+  email: string;
+  full_name: string;
+  phone: string | null;
+  role: Role;
+}
+
+export interface SalonSummary {
+  id: string;
+  slug: string;
+  name: string;
+  city: string | null;
+  logo_url: string | null;
+  cover_url: string | null;
+  address: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  distance_km: number | null;
+}
+
+export interface PublicService {
+  id: string;
+  name: string;
+  description: string | null;
+  category: string | null;
+  duration_minutes: number;
+  price_cents: number | null;
+  deposit_cents: number | null;
+  photos: string[];
+}
+
+export interface PublicStaff {
+  id: string;
+  name: string;
+  photo_url: string | null;
+}
+
+export interface Promotion {
+  id: string;
+  title: string;
+  description: string | null;
+  image_url: string | null;
+  service_id: string | null;
+  discount_percent: number | null;
+  starts_on: string | null;
+  ends_on: string | null;
+  is_active: boolean;
+}
+
+export interface PublicSalon extends SalonSummary {
+  description: string | null;
+  phone: string | null;
+  whatsapp: string | null;
+  email: string | null;
+  instagram: string | null;
+  timezone: string;
+  cancellation_hours: number;
+  services: PublicService[];
+  staff: PublicStaff[];
+  promotions: Promotion[];
+}
+
+export interface Slot {
+  staff_id: string;
+  staff_name: string | null;
+  starts_at: string;
+  ends_at: string;
+}
+
+export type BookingStatus = 'pending_deposit' | 'confirmed' | 'cancelled' | 'completed' | 'no_show';
+
+export interface Booking {
+  id: string;
+  salon_id: string;
+  service_id: string;
+  staff_id: string;
+  client_id: string;
+  starts_at: string;
+  ends_at: string;
+  status: BookingStatus;
+  price_cents: number;
+  deposit_cents: number;
+  hold_expires_at: string | null;
+  client_notes: string | null;
+}
+
+export interface BookingDetail extends Booking {
+  salon_name: string;
+  salon_slug: string;
+  salon_timezone: string;
+  service_name: string;
+  staff_name: string;
+  client_name: string | null;
+  client_phone: string | null;
+}

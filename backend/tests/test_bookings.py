@@ -49,6 +49,10 @@ async def test_book_and_slot_disappears(client, salon):
 
     mine = (await client.get("/me/bookings", headers=cli)).json()
     assert len(mine) == 1
+    assert mine[0]["salon_name"] == "Bella Uñas San Fernando"
+    assert mine[0]["service_name"] == "Esmaltado semipermanente"
+    assert mine[0]["staff_name"] == "Ana"
+    assert mine[0]["client_phone"] is None
 
 
 async def test_double_booking_rejected(client, salon):
@@ -157,6 +161,7 @@ async def test_owner_confirms_deposit(client, salon):
         headers=salon["owner"],
     )
     assert [b["id"] for b in agenda.json()] == [bid]
+    assert agenda.json()[0]["client_name"] == "Test User"
 
 
 async def test_client_cancel_frees_slot(client, salon):

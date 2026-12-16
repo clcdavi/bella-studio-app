@@ -275,6 +275,33 @@ class BookingOut(ORM):
     client_notes: str | None
 
 
+class BookingDetailOut(BookingOut):
+    """Turno con nombres para listas (cliente y agenda del dueño)."""
+
+    salon_name: str
+    salon_slug: str
+    salon_timezone: str
+    service_name: str
+    staff_name: str
+    client_name: str | None = None
+    client_phone: str | None = None
+
+    @classmethod
+    def from_booking(cls, b, include_client: bool = False) -> "BookingDetailOut":
+        return cls.model_validate(
+            {
+                **BookingOut.model_validate(b).model_dump(),
+                "salon_name": b.salon.name,
+                "salon_slug": b.salon.slug,
+                "salon_timezone": b.salon.timezone,
+                "service_name": b.service.name,
+                "staff_name": b.staff.name,
+                "client_name": b.client.full_name if include_client else None,
+                "client_phone": b.client.phone if include_client else None,
+            }
+        )
+
+
 class BookingStatusIn(BaseModel):
     status: BookingStatus
 

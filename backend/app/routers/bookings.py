@@ -11,7 +11,7 @@ from sqlalchemy.orm import selectinload
 from app.config import get_settings
 from app.deps import DB, CurrentUser
 from app.models import Booking, BookingStatus, Salon, Service, Staff
-from app.schemas import BookingIn, BookingOut
+from app.schemas import BookingDetailOut, BookingIn, BookingOut
 from app.services.availability import eligible_staff, fits_schedule
 from app.services.pricing import deposit_cents_for
 
@@ -98,14 +98,22 @@ async def create_booking(slug: str, data: BookingIn, user: CurrentUser, db: DB) 
     raise HTTPException(status.HTTP_409_CONFLICT, "Horario no disponible")
 
 
-@router.get("/me/bookings", response_model=list[BookingOut])
-async def my_bookings(user: CurrentUser, db: DB, upcoming: bool = True) -> list[Booking]:
-    stmt = select(Booking).where(Booking.client_id == user.id)
+DETAIL_LOAD = (
+    selectinload(Booking.salon),
+    selectinload(Booking.service),
+    selectinload(Booking.staff),
+    selectinload(Booking.client),
+)
+
+
+@router.get("/me/bookings", response_model=list[BookingDetailOut])
+async def my_bookings(user: CurrentUser, db: DB, upcoming: bool = True) -> list[BookingDetailOut]:
+    stmt = select(Booking).where(Booking.client_id == user.id).options(*DETAIL_LOAD)
     if upcoming:
         stmt = stmt.where(Booking.ends_at >= datetime.now(UTC)).order_by(Booking.starts_at)
     else:
         stmt = stmt.order_by(Booking.starts_at.desc())
-    return list(await db.scalars(stmt.limit(100)))
+    return [BookingDetailOut.from_booking(b) for b in await db.scalars(stmt.limit(100))]
 
 
 @router.post("/me/bookings/{booking_id}/cancel", response_model=BookingOut)

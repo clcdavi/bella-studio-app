@@ -20,7 +20,9 @@ from app.models import (
     Staff,
     StaffSchedule,
 )
+from app.routers.bookings import DETAIL_LOAD
 from app.schemas import (
+    BookingDetailOut,
     BookingOut,
     BookingStatusIn,
     PhotoIn,
@@ -360,22 +362,27 @@ ALLOWED_TRANSITIONS = {
 }
 
 
-@router.get("/salons/{salon_id}/bookings", response_model=list[BookingOut])
+@router.get("/salons/{salon_id}/bookings", response_model=list[BookingDetailOut])
 async def list_bookings(
     salon: OwnedSalon,
     db: DB,
     date_from: datetime = Query(alias="from"),
     date_to: datetime = Query(alias="to"),
     staff_id: uuid.UUID | None = None,
-) -> list[Booking]:
-    stmt = select(Booking).where(
-        Booking.salon_id == salon.id,
-        Booking.starts_at < date_to,
-        Booking.ends_at > date_from,
+) -> list[BookingDetailOut]:
+    stmt = (
+        select(Booking)
+        .options(*DETAIL_LOAD)
+        .where(
+            Booking.salon_id == salon.id,
+            Booking.starts_at < date_to,
+            Booking.ends_at > date_from,
+        )
     )
     if staff_id:
         stmt = stmt.where(Booking.staff_id == staff_id)
-    return list(await db.scalars(stmt.order_by(Booking.starts_at).limit(500)))
+    rows = await db.scalars(stmt.order_by(Booking.starts_at).limit(500))
+    return [BookingDetailOut.from_booking(b, include_client=True) for b in rows]
 
 
 @router.patch("/salons/{salon_id}/bookings/{booking_id}", response_model=BookingOut)

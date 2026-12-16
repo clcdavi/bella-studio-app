@@ -279,6 +279,7 @@ class Booking(Timestamped, Base):
     service: Mapped[Service] = relationship()
     staff: Mapped[Staff] = relationship()
     salon: Mapped[Salon] = relationship()
+    client: Mapped[User] = relationship()
 
     __table_args__ = (
         CheckConstraint("ends_at > starts_at", name="time_order"),
