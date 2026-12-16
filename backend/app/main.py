@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.config import get_settings
-from app.routers import auth, bookings, owner, public
+from app.routers import auth, bookings, owner, payments, public
 from app.services.media import media_root
 
 settings = get_settings()
@@ -25,6 +25,7 @@ app.include_router(auth.router, prefix=API)
 app.include_router(public.router, prefix=API)
 app.include_router(bookings.router, prefix=API)
 app.include_router(owner.router, prefix=API)
+app.include_router(payments.router, prefix=API)
 app.mount("/media", StaticFiles(directory=media_root()), name="media")
 
 

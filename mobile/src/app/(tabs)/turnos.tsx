@@ -1,4 +1,5 @@
 import { router, useFocusEffect } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
 import { useCallback, useState } from 'react';
 import { Alert, FlatList, Platform, RefreshControl, View } from 'react-native';
 
@@ -23,6 +24,7 @@ function confirmAsync(title: string, msg: string): Promise<boolean> {
 export default function MyBookings() {
   const { user, loading: authLoading } = useAuth();
   const [busy, setBusy] = useState<string | null>(null);
+  const [paying, setPaying] = useState<string | null>(null);
   const { data, error, loading, reload } = useRequest(
     () => (user ? get<BookingDetail[]>('/me/bookings') : Promise.resolve([])),
     [user?.id],
@@ -61,6 +63,21 @@ export default function MyBookings() {
       else Alert.alert('No se pudo cancelar', msg);
     } finally {
       setBusy(null);
+    }
+  }
+
+  async function payDeposit(b: BookingDetail) {
+    setPaying(b.id);
+    try {
+      const { checkout_url } = await post<{ checkout_url: string }>(`/me/bookings/${b.id}/deposit`);
+      await WebBrowser.openBrowserAsync(checkout_url);
+      reload();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'Error';
+      if (Platform.OS === 'web') globalThis.alert?.(msg);
+      else Alert.alert('Seña', msg);
+    } finally {
+      setPaying(null);
     }
   }
 
@@ -109,6 +126,20 @@ export default function MyBookings() {
                   ? ` · reservado hasta las ${formatTime(b.hold_expires_at, b.salon_timezone)}`
                   : ''}
               </Muted>
+            ) : null}
+            {b.payment_status === 'refund_needed' ? (
+              <Muted style={{ color: colors.danger }}>
+                El pago llegó tarde y el horario ya no estaba libre. El salón te devuelve la seña.
+              </Muted>
+            ) : null}
+            {b.status === 'pending_deposit' ? (
+              <Button
+                title={`Pagar seña ${formatMoney(b.deposit_cents)}`}
+                icon="card-outline"
+                style={{ marginTop: space.sm }}
+                loading={paying === b.id}
+                onPress={() => payDeposit(b)}
+              />
             ) : null}
             {active ? (
               <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.sm }}>

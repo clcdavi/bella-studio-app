@@ -41,7 +41,8 @@ Tests (necesitan Postgres con base `bella_test`):
 ## Decisiones clave
 
 - **Doble reserva imposible**: restricción de exclusión `GiST` en Postgres (`staff_id` + rango horario) sobre turnos activos. Resiste requests concurrentes; test incluido.
-- **Seña**: turno queda `pending_deposit` y bloquea el horario `DEPOSIT_HOLD_MINUTES` (15). Sin pago, se libera. Confirmación manual del dueño hasta integrar Mercado Pago.
+- **Seña**: turno queda `pending_deposit` y bloquea el horario `DEPOSIT_HOLD_MINUTES` (30). Sin pago, se libera.
+- **Mercado Pago (marketplace)**: cada salón vincula su cuenta por OAuth; la seña va directo al salón (comisión opcional `MP_MARKETPLACE_FEE_PERCENT`). Webhook con firma HMAC confirma el turno. Pago tardío con horario tomado → `refund_needed`. Tokens cifrados en base. Sin cuenta vinculada: el dueño confirma la seña a mano.
 - **Visibilidad por campo**: dueño elige mostrar teléfono, WhatsApp, email, Instagram, dirección, precios, staff.
 - **Montos** en centavos ARS (enteros). **Horarios** en `timestamptz`; agenda semanal en hora local del salón (`America/Argentina/Buenos_Aires`).
 - **Cercanía**: Haversine en SQL. Migrar a PostGIS con volumen.
@@ -51,5 +52,12 @@ Tests (necesitan Postgres con base `bella_test`):
 1. Backend core: auth, salones, servicios, fotos (URL), staff + agenda, promos, búsqueda, turnos. ✅
 2. App Expo clientes: buscar cerca, perfil salón, reservar, mis turnos. ✅
 3. Panel dueño en la app + subida de fotos (disco local en beta; R2/S3 al escalar). ✅
-4. Mercado Pago (seña online + webhook), notificaciones push/WhatsApp, deploy beta.
+4. Mercado Pago (seña online + webhook). ✅ Notificaciones push, deploy beta.
 5. Integración Gestión por API.
+
+## Activar Mercado Pago
+
+1. Crear aplicación en el [panel de developers](https://www.mercadopago.com.ar/developers/panel/app) (Checkout Pro, modelo marketplace).
+2. Redirect URL: `https://<api>/api/v1/payments/mp/oauth/callback`.
+3. Webhooks: evento *Pagos* → `https://<api>/api/v1/payments/mp/webhook`. Copiar la clave secreta a `MP_WEBHOOK_SECRET`.
+4. Cargar `MP_CLIENT_ID` y `MP_CLIENT_SECRET`.

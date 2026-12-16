@@ -107,6 +107,14 @@ export default function Agenda() {
                   Seña {formatMoney(b.deposit_cents)} sin confirmar
                 </Muted>
               ) : null}
+              {b.payment_status === 'approved' ? (
+                <Muted style={{ color: colors.success }}>Seña pagada con Mercado Pago</Muted>
+              ) : null}
+              {b.payment_status === 'refund_needed' ? (
+                <Muted style={{ color: colors.danger }}>
+                  Pago tardío: el horario ya estaba tomado. Devolvé la seña desde Mercado Pago.
+                </Muted>
+              ) : null}
               {b.client_notes ? <Muted>“{b.client_notes}”</Muted> : null}
               <View style={s.actions}>
                 {b.client_phone ? (

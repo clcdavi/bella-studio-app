@@ -107,7 +107,7 @@ export default function BookScreen() {
       if (booking.status === 'pending_deposit') {
         notify(
           'Turno reservado',
-          `${when}.\nPara confirmarlo aboná la seña de ${formatMoney(booking.deposit_cents)} dentro de los próximos 15 minutos. El salón te va a indicar cómo.`,
+          `${when}.\nPagá la seña de ${formatMoney(booking.deposit_cents)} desde Mis turnos en los próximos 30 minutos para confirmarlo.`,
         );
       } else {
         notify('¡Turno confirmado!', when);

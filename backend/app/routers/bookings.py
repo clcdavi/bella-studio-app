@@ -103,6 +103,7 @@ DETAIL_LOAD = (
     selectinload(Booking.service),
     selectinload(Booking.staff),
     selectinload(Booking.client),
+    selectinload(Booking.payments),
 )
 
 

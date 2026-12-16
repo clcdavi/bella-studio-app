@@ -290,6 +290,8 @@ class BookingDetailOut(BookingOut):
     staff_name: str
     client_name: str | None = None
     client_phone: str | None = None
+    # Estado del último pago online de la seña (None = sin pago online).
+    payment_status: str | None = None
 
     @classmethod
     def from_booking(cls, b, include_client: bool = False) -> "BookingDetailOut":
@@ -303,6 +305,7 @@ class BookingDetailOut(BookingOut):
                 "staff_name": b.staff.name,
                 "client_name": b.client.full_name if include_client else None,
                 "client_phone": b.client.phone if include_client else None,
+                "payment_status": b.payments[-1].status.value if b.payments else None,
             }
         )
 

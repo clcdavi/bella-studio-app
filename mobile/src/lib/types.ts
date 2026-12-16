@@ -95,6 +95,7 @@ export interface BookingDetail extends Booking {
   staff_name: string;
   client_name: string | null;
   client_phone: string | null;
+  payment_status: 'pending' | 'approved' | 'rejected' | 'cancelled' | 'refunded' | 'refund_needed' | null;
 }
 
 // ---------- Panel del dueño ----------

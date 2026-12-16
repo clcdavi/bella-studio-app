@@ -280,6 +280,9 @@ class Booking(Timestamped, Base):
     staff: Mapped[Staff] = relationship()
     salon: Mapped[Salon] = relationship()
     client: Mapped[User] = relationship()
+    payments: Mapped[list["Payment"]] = relationship(
+        back_populates="booking", order_by="Payment.created_at"
+    )
 
     __table_args__ = (
         CheckConstraint("ends_at > starts_at", name="time_order"),
@@ -293,3 +296,49 @@ class Booking(Timestamped, Base):
             where=text("status IN ('pending_deposit', 'confirmed')"),
         ),
     )
+
+
+class MercadoPagoAccount(Timestamped, Base):
+    """Cuenta de Mercado Pago vinculada por el salón (OAuth). Tokens cifrados."""
+
+    __tablename__ = "mercadopago_accounts"
+
+    id: Mapped[uuid.UUID] = _uuid()
+    salon_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("salons.id", ondelete="CASCADE"), unique=True
+    )
+    mp_user_id: Mapped[str] = mapped_column(String(40))
+    access_token_enc: Mapped[str] = mapped_column(Text)
+    refresh_token_enc: Mapped[str | None] = mapped_column(Text)
+    public_key: Mapped[str | None] = mapped_column(String(120))
+    live_mode: Mapped[bool] = mapped_column(Boolean, default=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PaymentStatus(enum.StrEnum):
+    pending = "pending"
+    approved = "approved"
+    rejected = "rejected"
+    cancelled = "cancelled"
+    refunded = "refunded"
+    # Pago aprobado pero el turno ya no estaba disponible: el salón debe devolverlo.
+    refund_needed = "refund_needed"
+
+
+class Payment(Timestamped, Base):
+    __tablename__ = "payments"
+
+    id: Mapped[uuid.UUID] = _uuid()
+    booking_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("bookings.id", ondelete="CASCADE"), index=True
+    )
+    provider: Mapped[str] = mapped_column(String(20), default="mercadopago")
+    preference_id: Mapped[str | None] = mapped_column(String(80), index=True)
+    provider_payment_id: Mapped[str | None] = mapped_column(String(40), unique=True)
+    status: Mapped[PaymentStatus] = mapped_column(
+        Enum(PaymentStatus, name="payment_status"), default=PaymentStatus.pending
+    )
+    amount_cents: Mapped[int] = mapped_column(Integer)
+    raw: Mapped[dict | None] = mapped_column(JSONB)
+
+    booking: Mapped[Booking] = relationship(back_populates="payments")
