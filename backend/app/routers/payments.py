@@ -20,8 +20,8 @@ from app.models import (
     Payment,
     PaymentStatus,
 )
+from app.services import gestion, notifications
 from app.services import mercadopago as mp
-from app.services import notifications
 
 log = logging.getLogger(__name__)
 router = APIRouter(tags=["pagos"])
@@ -277,6 +277,8 @@ async def apply_payment(db: DB, salon_id: uuid.UUID, data: dict) -> uuid.UUID | 
             except IntegrityError:
                 await db.refresh(booking)
                 payment.status = PaymentStatus.refund_needed
+    if not was_confirmed and booking.status == BookingStatus.confirmed:
+        await gestion.enqueue(db, booking)
     await db.commit()
     if not was_confirmed and booking.status == BookingStatus.confirmed:
         return booking.id

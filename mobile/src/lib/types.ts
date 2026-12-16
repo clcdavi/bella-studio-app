@@ -154,6 +154,7 @@ export interface OwnerStaff {
   name: string;
   photo_url: string | null;
   is_active: boolean;
+  external_ref: string | null;
   service_ids: string[];
   schedule: ScheduleBlock[];
 }

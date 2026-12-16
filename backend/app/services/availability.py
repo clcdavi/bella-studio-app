@@ -9,7 +9,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.config import get_settings
-from app.models import ACTIVE_BOOKING_STATUSES, Booking, BookingStatus, Salon, Service, Staff
+from app.models import (
+    ACTIVE_BOOKING_STATUSES,
+    Booking,
+    BookingStatus,
+    Salon,
+    Service,
+    Staff,
+    StaffBlock,
+)
 
 
 def active_booking_clause(now: datetime):
@@ -69,6 +77,19 @@ async def available_slots(
     busy: dict[uuid.UUID, list[tuple[datetime, datetime]]] = {}
     for sid, b_start, b_end in busy_rows:
         busy.setdefault(sid, []).append((b_start, b_end))
+    # Horarios ocupados en Gestión (sin profesional = todo el salón).
+    staff_ids = [s.id for s in staff]
+    block_rows = await db.execute(
+        select(StaffBlock.staff_id, StaffBlock.starts_at, StaffBlock.ends_at).where(
+            StaffBlock.salon_id == salon.id,
+            or_(StaffBlock.staff_id.in_(staff_ids), StaffBlock.staff_id.is_(None)),
+            StaffBlock.starts_at < day_end,
+            StaffBlock.ends_at > day_start,
+        )
+    )
+    for sid, b_start, b_end in block_rows:
+        for target in staff_ids if sid is None else [sid]:
+            busy.setdefault(target, []).append((b_start, b_end))
 
     result: list[tuple[Staff, datetime, datetime]] = []
     weekday = day.weekday()

@@ -12,7 +12,7 @@ from app.config import get_settings
 from app.deps import DB, CurrentUser
 from app.models import Booking, BookingStatus, Salon, Service, Staff
 from app.schemas import BookingDetailOut, BookingIn, BookingOut
-from app.services import notifications
+from app.services import gestion, notifications
 from app.services.availability import eligible_staff, fits_schedule
 from app.services.pricing import deposit_cents_for
 
@@ -23,7 +23,7 @@ EXCLUSION_VIOLATION = "23P01"
 
 async def release_expired_holds(db: DB, now: datetime) -> None:
     """Libera turnos cuya seña no se pagó a tiempo, para que no bloqueen el horario."""
-    await db.execute(
+    res = await db.execute(
         update(Booking)
         .where(
             Booking.status == BookingStatus.pending_deposit,
@@ -31,7 +31,9 @@ async def release_expired_holds(db: DB, now: datetime) -> None:
             Booking.hold_expires_at <= now,
         )
         .values(status=BookingStatus.cancelled, cancelled_at=now)
+        .returning(Booking.id, Booking.salon_id)
     )
+    await gestion.enqueue_many(db, [(r.id, r.salon_id) for r in res])
 
 
 @router.post(
@@ -71,6 +73,10 @@ async def create_booking(
     hold_minutes = get_settings().deposit_hold_minutes
 
     for member in candidates:
+        # Serializa reservas y bloqueos de Gestión de la misma profesional.
+        await db.execute(select(Staff.id).where(Staff.id == member.id).with_for_update())
+        if await gestion.blocked(db, salon.id, member.id, starts_at, ends_at):
+            continue
         booking = Booking(
             salon_id=salon.id,
             service_id=service.id,
@@ -94,6 +100,7 @@ async def create_booking(
             ):
                 continue  # otro turno ganó ese horario; probar con otra profesional
             raise
+        await gestion.enqueue(db, booking, "booking.created")
         await db.commit()
         background.add_task(notifications.booking_created, booking.id)
         return booking
@@ -144,6 +151,7 @@ async def cancel_my_booking(
         )
     booking.status = BookingStatus.cancelled
     booking.cancelled_at = now
+    await gestion.enqueue(db, booking)
     await db.commit()
     background.add_task(notifications.booking_cancelled, booking.id, True)
     return booking

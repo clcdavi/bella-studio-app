@@ -50,7 +50,7 @@ from app.schemas import (
     StaffOwnerOut,
     VisibilityIn,
 )
-from app.services import notifications
+from app.services import gestion, notifications
 from app.services.media import InvalidImage, save_image
 
 router = APIRouter(prefix="/owner", tags=["panel dueño"])
@@ -228,6 +228,7 @@ def _staff_out(member: Staff) -> StaffOwnerOut:
         name=member.name,
         photo_url=member.photo_url,
         is_active=member.is_active,
+        external_ref=member.external_ref,
         service_ids=[s.id for s in member.services],
         schedule=[
             ScheduleBlock(weekday=b.weekday, start_time=b.start_time, end_time=b.end_time)
@@ -265,6 +266,17 @@ async def _apply_staff(db: DB, salon: Salon, member: Staff, data: StaffIn) -> No
     member.name = data.name
     member.photo_url = data.photo_url
     member.is_active = data.is_active
+    if "external_ref" in data.model_fields_set:
+        ref = (data.external_ref or "").strip() or None
+        if ref:
+            taken = await db.scalar(
+                select(Staff.id).where(
+                    Staff.salon_id == salon.id, Staff.external_ref == ref, Staff.id != member.id
+                )
+            )
+            if taken:
+                raise HTTPException(status.HTTP_409_CONFLICT, "Ese id de Gestión ya está en uso")
+        member.external_ref = ref
     member.services = services
     member.schedule = [StaffSchedule(**b.model_dump()) for b in data.schedule]
 
@@ -434,6 +446,7 @@ async def set_booking_status(
         booking.hold_expires_at = None  # seña recibida (manual hasta integrar Mercado Pago)
     if data.status == BookingStatus.cancelled:
         booking.cancelled_at = datetime.now(UTC)
+    await gestion.enqueue(db, booking)
     await db.commit()
     if data.status == BookingStatus.confirmed:
         background.add_task(notifications.booking_confirmed, booking.id)

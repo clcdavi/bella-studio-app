@@ -10,7 +10,7 @@ from sqlalchemy import select, update
 from app.config import get_settings
 from app.db import SessionLocal
 from app.models import Booking, BookingStatus
-from app.services import notifications
+from app.services import gestion, notifications
 
 log = logging.getLogger("jobs")
 INTERVAL_SECONDS = 60
@@ -27,9 +27,12 @@ async def release_expired_holds() -> int:
                 Booking.hold_expires_at <= now,
             )
             .values(status=BookingStatus.cancelled, cancelled_at=now)
+            .returning(Booking.id, Booking.salon_id)
         )
+        rows = [(r.id, r.salon_id) for r in res]
+        await gestion.enqueue_many(db, rows)
         await db.commit()
-        return res.rowcount or 0
+        return len(rows)
 
 
 async def send_reminders() -> int:
@@ -61,8 +64,11 @@ async def send_reminders() -> int:
 async def run_once() -> None:
     released = await release_expired_holds()
     reminded = await send_reminders()
-    if released or reminded:
-        log.info("reservas liberadas=%s recordatorios=%s", released, reminded)
+    delivered = await gestion.deliver_pending()
+    if released or reminded or delivered:
+        log.info(
+            "reservas liberadas=%s recordatorios=%s webhooks=%s", released, reminded, delivered
+        )
 
 
 async def loop() -> None:

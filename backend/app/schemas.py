@@ -167,6 +167,8 @@ class StaffIn(BaseModel):
     is_active: bool = True
     service_ids: list[uuid.UUID] = []
     schedule: list[ScheduleBlock] = []
+    # Id de la profesional en Bella Studio Gestión. Omitido = no se cambia.
+    external_ref: str | None = Field(default=None, max_length=64)
 
 
 class StaffOwnerOut(ORM):
@@ -174,6 +176,7 @@ class StaffOwnerOut(ORM):
     name: str
     photo_url: str | None
     is_active: bool
+    external_ref: str | None = None
     service_ids: list[uuid.UUID]
     schedule: list[ScheduleBlock]
 

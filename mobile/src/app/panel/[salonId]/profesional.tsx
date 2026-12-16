@@ -64,6 +64,7 @@ function StaffForm({
 }) {
   const [name, setName] = useState(member?.name ?? '');
   const [active, setActive] = useState(member?.is_active ?? true);
+  const [externalRef, setExternalRef] = useState(member?.external_ref ?? '');
   // Nueva profesional: hace todos los servicios por defecto.
   const [serviceIds, setServiceIds] = useState<string[]>(member?.service_ids ?? services.map((s) => s.id));
   // Una franja por día (simple). Cortes al mediodía: pendiente para más adelante.
@@ -88,7 +89,13 @@ function StaffForm({
       schedule.push({ weekday: wd, start_time: r.start, end_time: r.end });
     }
     setSaving(true);
-    const body = { name: name.trim(), is_active: active, service_ids: serviceIds, schedule };
+    const body = {
+      name: name.trim(),
+      is_active: active,
+      service_ids: serviceIds,
+      schedule,
+      external_ref: externalRef.trim() || null,
+    };
     try {
       if (member) await put(`/owner/salons/${salonId}/staff/${member.id}`, body);
       else await post(`/owner/salons/${salonId}/staff`, body);
@@ -112,6 +119,13 @@ function StaffForm({
           hint="Si la desactivás, no recibe turnos nuevos."
           value={active}
           onChange={setActive}
+        />
+        <Field
+          label="ID en Bella Studio Gestión (opcional)"
+          value={externalRef}
+          onChangeText={setExternalRef}
+          placeholder="Solo si usás Gestión"
+          autoCapitalize="none"
         />
 
         <Subtitle style={{ marginTop: space.lg, marginBottom: space.sm }}>Servicios que hace</Subtitle>

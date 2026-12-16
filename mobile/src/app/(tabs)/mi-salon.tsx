@@ -5,7 +5,6 @@ import { ScrollView, View } from 'react-native';
 import { colors, space } from '@/components/theme';
 import {
   Badge,
-  Body,
   Button,
   Card,
   Divider,
@@ -153,6 +152,13 @@ function Dashboard({ salon, onChange }: { salon: OwnerSalon; onChange: (s: Owner
         />
         <Divider />
         <MenuRow
+          icon="sync"
+          label="Bella Studio Gestión"
+          hint="Sincronizá turnos con tu sistema"
+          onPress={() => router.push(`${base}/gestion`)}
+        />
+        <Divider />
+        <MenuRow
           icon="storefront"
           label="Perfil y contacto"
           hint="Fotos, dirección, WhatsApp, seña"
@@ -166,9 +172,6 @@ function Dashboard({ salon, onChange }: { salon: OwnerSalon; onChange: (s: Owner
           onPress={() => router.push(`${base}/visibilidad`)}
         />
       </Card>
-      <Body style={{ color: colors.textMuted, textAlign: 'center' }}>
-        ¿Usás Bella Studio Gestión? La integración llega pronto.
-      </Body>
     </ScrollView>
   );
 }
