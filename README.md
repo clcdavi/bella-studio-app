@@ -11,7 +11,7 @@ Gestión se vende aparte y se integra opcionalmente por API (sincronizar turnos)
 | --- | --- | --- |
 | `backend/` | API FastAPI + PostgreSQL + Alembic | Fase 1 |
 | `mobile/` | App React Native + Expo (Android + iOS + web): clientes y panel dueño | Fase 2 ✅ |
-| `infra/` | Deploy VPS Oracle ARM, Docker Compose, Cloudflare Tunnel | Fase 4 |
+| `infra/` | Deploy VPS Oracle ARM, Docker Compose, Cloudflare Tunnel | Listo, sin desplegar |
 
 Panel del dueño: pestaña **Mi salón** en la misma app (perfil, fotos, visibilidad, servicios, equipo y horarios, promos, agenda).
 
@@ -52,8 +52,9 @@ Tests (necesitan Postgres con base `bella_test`):
 1. Backend core: auth, salones, servicios, fotos (URL), staff + agenda, promos, búsqueda, turnos. ✅
 2. App Expo clientes: buscar cerca, perfil salón, reservar, mis turnos. ✅
 3. Panel dueño en la app + subida de fotos (disco local en beta; R2/S3 al escalar). ✅
-4. Mercado Pago (seña online + webhook). ✅ Notificaciones push, deploy beta.
-5. Integración Gestión por API.
+4. Mercado Pago (seña online + webhook). ✅
+5. Notificaciones push (nuevo turno, confirmación, cancelación, recordatorio 24 h) y archivos de deploy. ✅ Deploy beta pendiente.
+6. Integración Gestión por API.
 
 ## Activar Mercado Pago
 

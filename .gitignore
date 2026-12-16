@@ -9,3 +9,5 @@ node_modules/
 dist/
 *.egg-info/
 media/
+infra/backups/
+infra/.env

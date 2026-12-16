@@ -3,6 +3,7 @@ import { StatusBar } from 'expo-status-bar';
 
 import { colors } from '@/components/theme';
 import { AuthProvider } from '@/lib/auth';
+import { useNotificationRouting } from '@/lib/notification-routing';
 
 const theme = {
   ...DefaultTheme,
@@ -17,6 +18,7 @@ const theme = {
 };
 
 export default function RootLayout() {
+  useNotificationRouting();
   return (
     <AuthProvider>
       <ThemeProvider value={theme}>

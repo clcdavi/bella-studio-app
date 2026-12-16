@@ -48,6 +48,12 @@
         {
           "photosPermission": "Bella Studio necesita acceso a tus fotos para cargar imágenes de tus servicios."
         }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#18181B"
+        }
       ]
     ],
     "experiments": {

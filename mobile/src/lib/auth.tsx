@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
 import { get, post, setAuthToken, setUnauthorizedHandler } from './api';
+import { registerForPush } from './push';
 import { getItem, setItem } from './storage';
 import type { Role, User } from './types';
 
@@ -30,6 +31,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setAuthToken(token);
     await setItem(TOKEN_KEY, token);
     setUser(token ? await get<User>('/auth/me') : null);
+    if (token) void registerForPush();
   }, []);
 
   const logout = useCallback(() => applyToken(null), [applyToken]);

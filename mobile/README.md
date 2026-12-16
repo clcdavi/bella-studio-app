@@ -25,3 +25,7 @@ npx tsc --noEmit && npx eslint src
 ## Publicar en tiendas
 
 Con EAS (`npx eas-cli@latest build -p android|ios`). Requiere cuenta Expo, Apple Developer (USD 99/año) y Google Play (USD 25 único).
+
+## Notificaciones push
+
+Requieren proyecto EAS: `npx eas-cli@latest init` (agrega `extra.eas.projectId` a `app.json`) y una build de desarrollo o producción (no funcionan en Expo Go para Android ni en web).

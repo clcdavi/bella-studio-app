@@ -275,6 +275,7 @@ class Booking(Timestamped, Base):
     hold_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     client_notes: Mapped[str | None] = mapped_column(Text)
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reminder_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     service: Mapped[Service] = relationship()
     staff: Mapped[Staff] = relationship()
@@ -342,3 +343,16 @@ class Payment(Timestamped, Base):
     raw: Mapped[dict | None] = mapped_column(JSONB)
 
     booking: Mapped[Booking] = relationship(back_populates="payments")
+
+
+class PushToken(Timestamped, Base):
+    """Token de Expo Push de un dispositivo del usuario."""
+
+    __tablename__ = "push_tokens"
+
+    id: Mapped[uuid.UUID] = _uuid()
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    token: Mapped[str] = mapped_column(String(200), unique=True)
+    platform: Mapped[str | None] = mapped_column(String(20))

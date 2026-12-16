@@ -7,6 +7,8 @@ from app.routers import auth, bookings, owner, payments, public
 from app.services.media import media_root
 
 settings = get_settings()
+if settings.environment == "production" and settings.jwt_secret == "cambiar-en-produccion":
+    raise RuntimeError("JWT_SECRET sin configurar en producción")
 
 app = FastAPI(
     title=settings.app_name,

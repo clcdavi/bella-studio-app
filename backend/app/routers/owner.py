@@ -5,7 +5,16 @@ import unicodedata
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, File, HTTPException, Query, Response, UploadFile, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    File,
+    HTTPException,
+    Query,
+    Response,
+    UploadFile,
+    status,
+)
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from starlette.concurrency import run_in_threadpool
@@ -41,6 +50,7 @@ from app.schemas import (
     StaffOwnerOut,
     VisibilityIn,
 )
+from app.services import notifications
 from app.services.media import InvalidImage, save_image
 
 router = APIRouter(prefix="/owner", tags=["panel dueño"])
@@ -401,7 +411,11 @@ async def list_bookings(
 
 @router.patch("/salons/{salon_id}/bookings/{booking_id}", response_model=BookingOut)
 async def set_booking_status(
-    booking_id: uuid.UUID, data: BookingStatusIn, salon: OwnedSalon, db: DB
+    booking_id: uuid.UUID,
+    data: BookingStatusIn,
+    salon: OwnedSalon,
+    db: DB,
+    background: BackgroundTasks,
 ) -> Booking:
     booking = await db.scalar(
         select(Booking)
@@ -421,4 +435,8 @@ async def set_booking_status(
     if data.status == BookingStatus.cancelled:
         booking.cancelled_at = datetime.now(UTC)
     await db.commit()
+    if data.status == BookingStatus.confirmed:
+        background.add_task(notifications.booking_confirmed, booking.id)
+    elif data.status == BookingStatus.cancelled:
+        background.add_task(notifications.booking_cancelled, booking.id, False)
     return booking

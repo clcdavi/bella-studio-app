@@ -32,6 +32,11 @@ class Settings(BaseSettings):
     mp_marketplace_fee_percent: float = 0.0
     mp_api_url: str = "https://api.mercadopago.com"
     mp_auth_url: str = "https://auth.mercadopago.com/authorization"
+    # Notificaciones push (Expo). Vacío = no se envían.
+    expo_push_url: str = "https://exp.host/--/api/v2/push/send"
+    push_enabled: bool = True
+    reminder_hours_before: int = 24
+
     # Deep link para volver a la app después de pagar.
     app_scheme: str = "bellastudio"
 

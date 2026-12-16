@@ -5,7 +5,7 @@ import uuid
 from datetime import UTC, datetime
 from html import escape
 
-from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response, status
 from fastapi.responses import HTMLResponse
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -21,6 +21,7 @@ from app.models import (
     PaymentStatus,
 )
 from app.services import mercadopago as mp
+from app.services import notifications
 
 log = logging.getLogger(__name__)
 router = APIRouter(tags=["pagos"])
@@ -179,7 +180,7 @@ async def mp_return(result: str = "pending"):
 
 # ---------- Webhook ----------
 @router.post("/payments/mp/webhook", include_in_schema=False)
-async def mp_webhook(request: Request, db: DB):
+async def mp_webhook(request: Request, db: DB, background: BackgroundTasks):
     """Mercado Pago avisa cambios de pago. Respondemos 200 rápido; nunca confiamos en
     el cuerpo: consultamos el pago a la API con el token del salón."""
     s = get_settings()
@@ -215,22 +216,25 @@ async def mp_webhook(request: Request, db: DB):
     except mp.MercadoPagoError:
         # 5xx: Mercado Pago reintenta más tarde.
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Reintentar") from None
-    await apply_payment(db, salon_id, payment_data)
+    confirmed = await apply_payment(db, salon_id, payment_data)
+    if confirmed:
+        background.add_task(notifications.booking_confirmed, confirmed)
     return {"ok": True}
 
 
-async def apply_payment(db: DB, salon_id: uuid.UUID, data: dict) -> None:
+async def apply_payment(db: DB, salon_id: uuid.UUID, data: dict) -> uuid.UUID | None:
+    """Aplica el estado del pago. Devuelve el id del turno si quedó confirmado ahora."""
     try:
         booking_id = uuid.UUID(str(data.get("external_reference", "")))
     except ValueError:
-        return
+        return None
     booking = await db.scalar(
         select(Booking)
         .where(Booking.id == booking_id, Booking.salon_id == salon_id)
         .with_for_update()
     )
     if booking is None:
-        return
+        return None
     mp_id = str(data.get("id"))
     new_status = MP_STATUS.get(data.get("status", ""), PaymentStatus.pending)
     payment = await db.scalar(select(Payment).where(Payment.provider_payment_id == mp_id))
@@ -249,7 +253,8 @@ async def apply_payment(db: DB, salon_id: uuid.UUID, data: dict) -> None:
 
     if new_status != PaymentStatus.approved:
         await db.commit()
-        return
+        return None
+    was_confirmed = booking.status == BookingStatus.confirmed
     if booking.status == BookingStatus.pending_deposit:
         booking.status = BookingStatus.confirmed
         booking.hold_expires_at = None
@@ -273,3 +278,6 @@ async def apply_payment(db: DB, salon_id: uuid.UUID, data: dict) -> None:
                 await db.refresh(booking)
                 payment.status = PaymentStatus.refund_needed
     await db.commit()
+    if not was_confirmed and booking.status == BookingStatus.confirmed:
+        return booking.id
+    return None
