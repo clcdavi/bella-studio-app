@@ -4,6 +4,7 @@ import {
   Pressable,
   type PressableProps,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   type TextInputProps,
@@ -100,7 +101,12 @@ export function Chip({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityState={{ selected }}
-      style={[styles.chip, selected && styles.chipSelected, style]}>
+      style={[
+        styles.chip,
+        sublabel ? { borderRadius: radius.md, paddingVertical: space.sm } : null,
+        selected && styles.chipSelected,
+        style,
+      ]}>
       <Text style={[styles.chipText, selected && { color: '#fff' }]}>{label}</Text>
       {sublabel ? <Text style={[styles.chipSub, selected && { color: '#fff' }]}>{sublabel}</Text> : null}
     </Pressable>
@@ -112,10 +118,11 @@ export function Badge({
   tone = 'neutral',
 }: {
   label: string;
-  tone?: 'neutral' | 'success' | 'warning' | 'danger';
+  tone?: 'neutral' | 'accent' | 'success' | 'warning' | 'danger';
 }) {
   const map = {
     neutral: [colors.primarySoft, colors.primaryDark],
+    accent: [colors.accent, '#FFFFFF'],
     success: [colors.successSoft, colors.success],
     warning: [colors.warningSoft, colors.warning],
     danger: [colors.dangerSoft, colors.danger],
@@ -165,15 +172,15 @@ export function EmptyState({
 }
 
 export const styles = StyleSheet.create({
-  title: { fontSize: 26, fontWeight: '700', color: colors.text },
-  subtitle: { fontSize: 18, fontWeight: '600', color: colors.text },
+  title: { fontSize: 28, fontWeight: '700', color: colors.text, letterSpacing: -0.5 },
+  subtitle: { fontSize: 18, fontWeight: '600', color: colors.text, letterSpacing: -0.2 },
   body: { fontSize: 15, color: colors.text, lineHeight: 21 },
   muted: { fontSize: 13, color: colors.textMuted, lineHeight: 18 },
   card: {
     backgroundColor: colors.surface,
     borderRadius: radius.lg,
     padding: space.lg,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     borderColor: colors.border,
   },
   row: { flexDirection: 'row', alignItems: 'center' },
@@ -185,7 +192,7 @@ export const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   btn_primary: { backgroundColor: colors.primary },
-  btn_secondary: { backgroundColor: colors.primarySoft },
+  btn_secondary: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   btn_ghost: { backgroundColor: 'transparent' },
   btn_danger: { backgroundColor: colors.dangerSoft },
   buttonText: { fontSize: 16, fontWeight: '600' },
@@ -203,13 +210,15 @@ export const styles = StyleSheet.create({
   error: { color: colors.danger, fontSize: 12, marginTop: space.xs },
   chip: {
     paddingHorizontal: space.md,
+    minHeight: 40,
+    justifyContent: 'center',
     paddingVertical: space.sm,
-    borderRadius: radius.md,
+    borderRadius: radius.pill,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
     alignItems: 'center',
-    minWidth: 64,
+    minWidth: 56,
   },
   chipSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
   chipText: { fontSize: 15, fontWeight: '600', color: colors.text },
@@ -221,5 +230,82 @@ export const styles = StyleSheet.create({
     alignSelf: 'flex-start',
   },
   badgeText: { fontSize: 12, fontWeight: '600' },
+  menuIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.sm,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl },
 });
+
+export function SwitchRow({
+  label,
+  hint,
+  value,
+  onChange,
+}: {
+  label: string;
+  hint?: string;
+  value: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <Pressable
+      onPress={() => onChange(!value)}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: value }}
+      style={[styles.row, { justifyContent: 'space-between', paddingVertical: space.md, gap: space.md }]}>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.body}>{label}</Text>
+        {hint ? <Text style={styles.muted}>{hint}</Text> : null}
+      </View>
+      <Switch
+        value={value}
+        onValueChange={onChange}
+        trackColor={{ true: colors.primary, false: colors.border }}
+        thumbColor="#fff"
+        // react-native-web pinta el círculo activo con otro color si no se indica.
+        {...({ activeThumbColor: '#fff' } as object)}
+      />
+    </Pressable>
+  );
+}
+
+export function MenuRow({
+  icon,
+  label,
+  hint,
+  onPress,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
+  hint?: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      style={({ pressed }) => [
+        styles.row,
+        { paddingVertical: space.md, gap: space.md },
+        pressed && { opacity: 0.6 },
+      ]}>
+      <View style={styles.menuIcon}>
+        <Ionicons name={icon} size={20} color={colors.primary} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={[styles.body, { fontWeight: '600' }]}>{label}</Text>
+        {hint ? <Text style={styles.muted}>{hint}</Text> : null}
+      </View>
+      <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+    </Pressable>
+  );
+}
+
+export function Divider() {
+  return <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: colors.border }} />;
+}

@@ -90,7 +90,7 @@ export default function SalonScreen() {
                 style={{ backgroundColor: colors.primarySoft, borderColor: colors.primarySoft }}>
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: space.sm }}>
                   <Body style={{ fontWeight: '700', flex: 1 }}>{p.title}</Body>
-                  {p.discount_percent ? <Badge label={`-${p.discount_percent}%`} /> : null}
+                  {p.discount_percent ? <Badge label={`-${p.discount_percent}%`} tone="accent" /> : null}
                 </View>
                 {p.description ? <Muted style={{ marginTop: space.xs }}>{p.description}</Muted> : null}
               </Card>

@@ -96,3 +96,63 @@ export interface BookingDetail extends Booking {
   client_name: string | null;
   client_phone: string | null;
 }
+
+// ---------- Panel del dueño ----------
+export type VisibilityField = 'phone' | 'whatsapp' | 'email' | 'instagram' | 'address' | 'prices' | 'staff';
+
+export interface OwnerSalon {
+  id: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  logo_url: string | null;
+  cover_url: string | null;
+  phone: string | null;
+  whatsapp: string | null;
+  email: string | null;
+  instagram: string | null;
+  address: string | null;
+  city: string | null;
+  province: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  default_deposit_percent: number;
+  cancellation_hours: number;
+  timezone: string;
+  visibility: Record<VisibilityField, boolean>;
+  is_published: boolean;
+}
+
+export interface Photo {
+  id: string;
+  url: string;
+  position: number;
+}
+
+export interface OwnerService {
+  id: string;
+  name: string;
+  description: string | null;
+  category: string | null;
+  duration_minutes: number;
+  price_cents: number;
+  deposit_percent: number | null;
+  is_active: boolean;
+  position: number;
+  photos: Photo[];
+}
+
+export interface ScheduleBlock {
+  weekday: number;
+  start_time: string;
+  end_time: string;
+}
+
+export interface OwnerStaff {
+  id: string;
+  name: string;
+  photo_url: string | null;
+  is_active: boolean;
+  service_ids: string[];
+  schedule: ScheduleBlock[];
+}

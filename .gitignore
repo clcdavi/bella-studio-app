@@ -8,3 +8,4 @@ node_modules/
 .expo/
 dist/
 *.egg-info/
+media/

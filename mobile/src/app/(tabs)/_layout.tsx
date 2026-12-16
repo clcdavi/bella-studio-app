@@ -24,7 +24,10 @@ export default function TabsLayout() {
         tabBarInactiveTintColor: colors.textMuted,
         headerTitleStyle: { color: colors.text },
       }}>
-      <Tabs.Screen name="index" options={{ title: 'Explorar', tabBarIcon: icon('search') }} />
+      <Tabs.Screen
+        name="index"
+        options={{ title: 'Explorar', headerShown: false, tabBarIcon: icon('search') }}
+      />
       <Tabs.Screen name="turnos" options={{ title: 'Mis turnos', tabBarIcon: icon('calendar') }} />
       <Tabs.Screen
         name="mi-salon"

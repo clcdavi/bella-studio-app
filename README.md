@@ -13,7 +13,7 @@ Gestión se vende aparte y se integra opcionalmente por API (sincronizar turnos)
 | `mobile/` | App React Native + Expo (Android + iOS + web): clientes y panel dueño | Fase 2 ✅ |
 | `infra/` | Deploy VPS Oracle ARM, Docker Compose, Cloudflare Tunnel | Fase 4 |
 
-Panel del dueño: endpoints `/api/v1/owner/*` listos; UI en fase 3.
+Panel del dueño: pestaña **Mi salón** en la misma app (perfil, fotos, visibilidad, servicios, equipo y horarios, promos, agenda).
 
 ## Backend local
 
@@ -50,6 +50,6 @@ Tests (necesitan Postgres con base `bella_test`):
 
 1. Backend core: auth, salones, servicios, fotos (URL), staff + agenda, promos, búsqueda, turnos. ✅
 2. App Expo clientes: buscar cerca, perfil salón, reservar, mis turnos. ✅
-3. Panel dueño (Expo web o Next.js) + subida de fotos (R2/S3).
+3. Panel dueño en la app + subida de fotos (disco local en beta; R2/S3 al escalar). ✅
 4. Mercado Pago (seña online + webhook), notificaciones push/WhatsApp, deploy beta.
 5. Integración Gestión por API.

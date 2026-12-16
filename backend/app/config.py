@@ -18,6 +18,10 @@ class Settings(BaseSettings):
     # Minutos que se reserva un turno a la espera de la seña antes de liberarse.
     deposit_hold_minutes: int = 15
     slot_step_minutes: int = 15
+    # Archivos subidos (fotos). En beta: disco local servido en /media.
+    media_dir: str = "media"
+    public_base_url: str = "http://localhost:8000"
+    max_upload_mb: int = 8
 
 
 @lru_cache

@@ -189,3 +189,17 @@ async def test_cancel_window_enforced(client, salon):
         await s.commit()
     r = await client.post(f"/me/bookings/{bid}/cancel", headers=a)
     assert r.status_code == 409
+
+
+async def test_availability_by_day(client, salon):
+    day = next_monday()
+    slug, svc = salon["salon"]["slug"], salon["service"]["id"]
+    r = await client.get(
+        f"/salons/{slug}/services/{svc}/availability",
+        params={"from": day.isoformat(), "days": 7},
+    )
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert len(data) == 7
+    assert data[0] == {"date": day.isoformat(), "free_slots": 13}
+    assert all(d["free_slots"] == 0 for d in data[1:])

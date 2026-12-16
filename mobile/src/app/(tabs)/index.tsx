@@ -4,6 +4,9 @@ import * as Location from 'expo-location';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { Wordmark } from '@/components/brand';
 
 import { colors, radius, space } from '@/components/theme';
 import { Body, Card, Chip, EmptyState, ErrorState, Loading, Muted, Subtitle } from '@/components/ui';
@@ -21,6 +24,7 @@ export default function Explore() {
   const [category, setCategory] = useState<string | null>(null);
   const [coords, setCoords] = useState<Coords | null>(null);
   const [locError, setLocError] = useState<string | null>(null);
+  const insets = useSafeAreaInsets();
 
   const { data, error, loading, reload } = useRequest(
     () =>
@@ -48,6 +52,10 @@ export default function Explore() {
 
   const header = (
     <View style={{ gap: space.md, marginBottom: space.md }}>
+      <View style={{ gap: space.xs, marginBottom: space.sm }}>
+        <Wordmark />
+        <Muted style={{ fontSize: 15 }}>Reservá tu turno de belleza en zona norte.</Muted>
+      </View>
       <View style={s.search}>
         <Ionicons name="search" size={18} color={colors.textMuted} />
         <TextInput
@@ -68,7 +76,7 @@ export default function Explore() {
         contentContainerStyle={{ gap: space.sm }}
         renderItem={({ item }) =>
           item === 'cerca' ? (
-            <Chip label={coords ? '📍 Cerca mío' : 'Cerca mío'} selected={!!coords} onPress={toggleNearby} />
+            <Chip label="Cerca mío" selected={!!coords} onPress={toggleNearby} />
           ) : (
             <Chip
               label={item.charAt(0).toUpperCase() + item.slice(1)}
@@ -87,7 +95,12 @@ export default function Explore() {
   return (
     <FlatList
       style={{ backgroundColor: colors.background }}
-      contentContainerStyle={{ padding: space.lg, gap: space.md, flexGrow: 1 }}
+      contentContainerStyle={{
+        padding: space.lg,
+        paddingTop: insets.top + space.xl,
+        gap: space.md,
+        flexGrow: 1,
+      }}
       data={data ?? []}
       keyExtractor={(i) => i.id}
       ListHeaderComponent={header}
@@ -116,7 +129,7 @@ function SalonCard({ salon }: { salon: SalonSummary }) {
           <Image source={salon.cover_url} style={s.cover} contentFit="cover" />
         ) : (
           <View style={[s.cover, s.coverPlaceholder]}>
-            <Ionicons name="flower-outline" size={36} color={colors.primary} />
+            <Ionicons name="sparkles-outline" size={28} color={colors.textMuted} />
           </View>
         )}
         <View style={{ padding: space.lg, gap: 2 }}>

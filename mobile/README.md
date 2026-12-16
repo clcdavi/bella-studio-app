@@ -3,7 +3,7 @@
 React Native + Expo (SDK 58, Expo Router). Android, iOS y web desde el mismo código.
 
 - Clientes: explorar salones (texto, categoría, cerca mío), perfil del salón, reservar, mis turnos.
-- Dueños: pestaña **Mi salón** (fase 3).
+- Dueños: pestaña **Mi salón**: perfil y contacto, fotos, qué ven los clientes, servicios, equipo y horarios, promos, agenda diaria (confirmar seña, realizado, ausente, cancelar).
 
 ## Correr
 

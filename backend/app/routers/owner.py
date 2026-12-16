@@ -5,9 +5,10 @@ import unicodedata
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, HTTPException, Query, Response, status
+from fastapi import APIRouter, File, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
+from starlette.concurrency import run_in_threadpool
 
 from app.deps import DB, CurrentOwner, OwnedSalon
 from app.models import (
@@ -40,6 +41,7 @@ from app.schemas import (
     StaffOwnerOut,
     VisibilityIn,
 )
+from app.services.media import InvalidImage, save_image
 
 router = APIRouter(prefix="/owner", tags=["panel dueño"])
 
@@ -106,6 +108,18 @@ async def update_visibility(data: VisibilityIn, salon: OwnedSalon, db: DB) -> Sa
     salon.visibility = {**salon.visibility, **data.model_dump(exclude_none=True)}
     await db.commit()
     return salon
+
+
+# ---------- Imágenes ----------
+@router.post("/salons/{salon_id}/uploads", status_code=status.HTTP_201_CREATED)
+async def upload_image(salon: OwnedSalon, file: UploadFile = File(...)) -> dict[str, str]:
+    """Sube una imagen y devuelve su URL para usar en logo, portada, fotos o promos."""
+    data = await file.read()
+    try:
+        url = await run_in_threadpool(save_image, data, str(salon.id))
+    except InvalidImage as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
+    return {"url": url}
 
 
 # ---------- Servicios ----------

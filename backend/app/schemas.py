@@ -246,6 +246,11 @@ class Slot(BaseModel):
     ends_at: datetime
 
 
+class DayAvailability(BaseModel):
+    date: date
+    free_slots: int
+
+
 class BookingIn(BaseModel):
     service_id: uuid.UUID
     starts_at: datetime

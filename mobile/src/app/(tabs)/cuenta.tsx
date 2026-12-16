@@ -13,7 +13,7 @@ export default function Account() {
       <View style={{ flex: 1, backgroundColor: colors.background }}>
         <EmptyState
           icon="person-circle-outline"
-          title="Bienvenida a Bella Studio"
+          title="Bienvenida a Bella Studio App"
           text="Reservá tus turnos de belleza en zona norte."
         />
         <View style={{ padding: space.lg, gap: space.sm }}>
