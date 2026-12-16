@@ -1,0 +1,282 @@
+import uuid
+from datetime import date, datetime, time
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+from app.models import VISIBILITY_FIELDS, BookingStatus, UserRole
+
+
+class ORM(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+# ---------- Auth ----------
+class RegisterIn(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=128)
+    full_name: str = Field(min_length=2, max_length=120)
+    phone: str | None = Field(default=None, max_length=40)
+    role: UserRole = UserRole.client
+
+    @field_validator("role")
+    @classmethod
+    def no_admin(cls, v: UserRole) -> UserRole:
+        if v == UserRole.admin:
+            raise ValueError("Rol no permitido")
+        return v
+
+
+class LoginIn(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class TokenOut(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+
+
+class UserOut(ORM):
+    id: uuid.UUID
+    email: EmailStr
+    full_name: str
+    phone: str | None
+    role: UserRole
+
+
+# ---------- Salón (dueño) ----------
+class SalonBase(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    description: str | None = None
+    logo_url: str | None = None
+    cover_url: str | None = None
+    phone: str | None = None
+    whatsapp: str | None = None
+    email: EmailStr | None = None
+    instagram: str | None = None
+    address: str | None = None
+    city: str | None = None
+    province: str | None = None
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    default_deposit_percent: int = Field(default=0, ge=0, le=100)
+    cancellation_hours: int = Field(default=24, ge=0, le=168)
+
+
+class SalonCreate(SalonBase):
+    slug: str | None = Field(default=None, pattern=r"^[a-z0-9-]{3,80}$")
+
+
+class SalonUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    description: str | None = None
+    logo_url: str | None = None
+    cover_url: str | None = None
+    phone: str | None = None
+    whatsapp: str | None = None
+    email: EmailStr | None = None
+    instagram: str | None = None
+    address: str | None = None
+    city: str | None = None
+    province: str | None = None
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    default_deposit_percent: int | None = Field(default=None, ge=0, le=100)
+    cancellation_hours: int | None = Field(default=None, ge=0, le=168)
+    is_published: bool | None = None
+
+
+class VisibilityIn(BaseModel):
+    """Campo → visible para clientes. Solo se actualizan los campos enviados."""
+
+    model_config = ConfigDict(extra="forbid")
+    phone: bool | None = None
+    whatsapp: bool | None = None
+    email: bool | None = None
+    instagram: bool | None = None
+    address: bool | None = None
+    prices: bool | None = None
+    staff: bool | None = None
+
+
+class SalonOwnerOut(ORM, SalonBase):
+    id: uuid.UUID
+    slug: str
+    timezone: str
+    visibility: dict[str, bool]
+    is_published: bool
+
+
+# ---------- Servicios ----------
+class ServiceIn(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    description: str | None = None
+    category: str | None = Field(default=None, max_length=60)
+    duration_minutes: int = Field(gt=0, le=600)
+    price_cents: int = Field(ge=0)
+    deposit_percent: int | None = Field(default=None, ge=0, le=100)
+    is_active: bool = True
+    position: int = 0
+
+
+class ServiceUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    description: str | None = None
+    category: str | None = Field(default=None, max_length=60)
+    duration_minutes: int | None = Field(default=None, gt=0, le=600)
+    price_cents: int | None = Field(default=None, ge=0)
+    deposit_percent: int | None = Field(default=None, ge=0, le=100)
+    is_active: bool | None = None
+    position: int | None = None
+
+
+class PhotoIn(BaseModel):
+    url: str = Field(max_length=500)
+    position: int = 0
+
+
+class PhotoOut(ORM):
+    id: uuid.UUID
+    url: str
+    position: int
+
+
+class ServiceOwnerOut(ORM):
+    id: uuid.UUID
+    name: str
+    description: str | None
+    category: str | None
+    duration_minutes: int
+    price_cents: int
+    deposit_percent: int | None
+    is_active: bool
+    position: int
+    photos: list[PhotoOut]
+
+
+# ---------- Staff ----------
+class ScheduleBlock(BaseModel):
+    weekday: int = Field(ge=0, le=6, description="0=lunes … 6=domingo")
+    start_time: time
+    end_time: time
+
+
+class StaffIn(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    photo_url: str | None = None
+    is_active: bool = True
+    service_ids: list[uuid.UUID] = []
+    schedule: list[ScheduleBlock] = []
+
+
+class StaffOwnerOut(ORM):
+    id: uuid.UUID
+    name: str
+    photo_url: str | None
+    is_active: bool
+    service_ids: list[uuid.UUID]
+    schedule: list[ScheduleBlock]
+
+
+# ---------- Promos ----------
+class PromotionIn(BaseModel):
+    title: str = Field(min_length=2, max_length=120)
+    description: str | None = None
+    image_url: str | None = None
+    service_id: uuid.UUID | None = None
+    discount_percent: int | None = Field(default=None, ge=1, le=100)
+    starts_on: date | None = None
+    ends_on: date | None = None
+    is_active: bool = True
+
+
+class PromotionOut(ORM, PromotionIn):
+    id: uuid.UUID
+
+
+# ---------- Vista pública ----------
+class PublicService(BaseModel):
+    id: uuid.UUID
+    name: str
+    description: str | None
+    category: str | None
+    duration_minutes: int
+    price_cents: int | None  # None si el salón oculta precios
+    deposit_cents: int | None
+    photos: list[str]
+
+
+class PublicStaff(BaseModel):
+    id: uuid.UUID
+    name: str
+    photo_url: str | None
+
+
+class PublicSalonSummary(BaseModel):
+    id: uuid.UUID
+    slug: str
+    name: str
+    city: str | None
+    logo_url: str | None
+    cover_url: str | None
+    address: str | None
+    latitude: float | None
+    longitude: float | None
+    distance_km: float | None = None
+
+
+class PublicSalon(PublicSalonSummary):
+    description: str | None
+    phone: str | None
+    whatsapp: str | None
+    email: str | None
+    instagram: str | None
+    timezone: str
+    cancellation_hours: int
+    services: list[PublicService]
+    staff: list[PublicStaff]
+    promotions: list[PromotionOut]
+
+
+# ---------- Turnos ----------
+class Slot(BaseModel):
+    staff_id: uuid.UUID
+    staff_name: str | None
+    starts_at: datetime
+    ends_at: datetime
+
+
+class BookingIn(BaseModel):
+    service_id: uuid.UUID
+    starts_at: datetime
+    staff_id: uuid.UUID | None = None
+    client_notes: str | None = Field(default=None, max_length=500)
+
+    @field_validator("starts_at")
+    @classmethod
+    def tz_aware(cls, v: datetime) -> datetime:
+        if v.tzinfo is None:
+            raise ValueError("starts_at debe incluir zona horaria")
+        return v
+
+
+class BookingOut(ORM):
+    id: uuid.UUID
+    salon_id: uuid.UUID
+    service_id: uuid.UUID
+    staff_id: uuid.UUID
+    client_id: uuid.UUID
+    starts_at: datetime
+    ends_at: datetime
+    status: BookingStatus
+    price_cents: int
+    deposit_cents: int
+    hold_expires_at: datetime | None
+    client_notes: str | None
+
+
+class BookingStatusIn(BaseModel):
+    status: BookingStatus
+
+
+assert set(VisibilityIn.model_fields) == set(VISIBILITY_FIELDS)

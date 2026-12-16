@@ -1,0 +1,294 @@
+"""Modelos del marketplace. Base propia, separada de Bella Studio Gestión."""
+
+import enum
+import uuid
+from datetime import date, datetime, time
+
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Column,
+    Date,
+    DateTime,
+    Enum,
+    Float,
+    ForeignKey,
+    Integer,
+    SmallInteger,
+    String,
+    Table,
+    Text,
+    Time,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB, UUID, ExcludeConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db import Base
+
+
+def _uuid() -> Mapped[uuid.UUID]:
+    return mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+
+
+class Timestamped:
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class UserRole(enum.StrEnum):
+    client = "client"
+    owner = "owner"
+    admin = "admin"
+
+
+class BookingStatus(enum.StrEnum):
+    pending_deposit = "pending_deposit"  # esperando pago de seña; bloquea el horario
+    confirmed = "confirmed"
+    cancelled = "cancelled"
+    completed = "completed"
+    no_show = "no_show"
+
+
+ACTIVE_BOOKING_STATUSES = (BookingStatus.pending_deposit, BookingStatus.confirmed)
+
+# Campos del perfil que el dueño puede mostrar u ocultar a los clientes.
+VISIBILITY_FIELDS = (
+    "phone",
+    "whatsapp",
+    "email",
+    "instagram",
+    "address",
+    "prices",
+    "staff",
+)
+DEFAULT_VISIBILITY = {field: True for field in VISIBILITY_FIELDS}
+
+
+class User(Timestamped, Base):
+    __tablename__ = "users"
+
+    id: Mapped[uuid.UUID] = _uuid()
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    full_name: Mapped[str] = mapped_column(String(120))
+    phone: Mapped[str | None] = mapped_column(String(40))
+    role: Mapped[UserRole] = mapped_column(
+        Enum(UserRole, name="user_role"), default=UserRole.client
+    )
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+    salons: Mapped[list["Salon"]] = relationship(back_populates="owner")
+
+
+class Salon(Timestamped, Base):
+    __tablename__ = "salons"
+
+    id: Mapped[uuid.UUID] = _uuid()
+    owner_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    slug: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str | None] = mapped_column(Text)
+    logo_url: Mapped[str | None] = mapped_column(String(500))
+    cover_url: Mapped[str | None] = mapped_column(String(500))
+    phone: Mapped[str | None] = mapped_column(String(40))
+    whatsapp: Mapped[str | None] = mapped_column(String(40))
+    email: Mapped[str | None] = mapped_column(String(255))
+    instagram: Mapped[str | None] = mapped_column(String(80))
+    address: Mapped[str | None] = mapped_column(String(255))
+    city: Mapped[str | None] = mapped_column(String(80), index=True)
+    province: Mapped[str | None] = mapped_column(String(80))
+    latitude: Mapped[float | None] = mapped_column(Float)
+    longitude: Mapped[float | None] = mapped_column(Float)
+    timezone: Mapped[str] = mapped_column(String(64), default="America/Argentina/Buenos_Aires")
+    visibility: Mapped[dict] = mapped_column(JSONB, default=lambda: dict(DEFAULT_VISIBILITY))
+    # Seña por defecto en % del precio (0 = sin seña). Cada servicio puede sobreescribirla.
+    default_deposit_percent: Mapped[int] = mapped_column(SmallInteger, default=0)
+    cancellation_hours: Mapped[int] = mapped_column(SmallInteger, default=24)
+    is_published: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+
+    owner: Mapped[User] = relationship(back_populates="salons")
+    services: Mapped[list["Service"]] = relationship(
+        back_populates="salon", cascade="all, delete-orphan", order_by="Service.position"
+    )
+    staff: Mapped[list["Staff"]] = relationship(
+        back_populates="salon", cascade="all, delete-orphan"
+    )
+    promotions: Mapped[list["Promotion"]] = relationship(
+        back_populates="salon", cascade="all, delete-orphan"
+    )
+
+    __table_args__ = (
+        CheckConstraint("default_deposit_percent BETWEEN 0 AND 100", name="deposit_percent_range"),
+    )
+
+
+staff_services = Table(
+    "staff_services",
+    Base.metadata,
+    Column("staff_id", ForeignKey("staff.id", ondelete="CASCADE"), primary_key=True),
+    Column("service_id", ForeignKey("services.id", ondelete="CASCADE"), primary_key=True),
+)
+
+
+class Service(Timestamped, Base):
+    __tablename__ = "services"
+
+    id: Mapped[uuid.UUID] = _uuid()
+    salon_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("salons.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str | None] = mapped_column(Text)
+    category: Mapped[str | None] = mapped_column(String(60), index=True)
+    duration_minutes: Mapped[int] = mapped_column(SmallInteger)
+    # Montos en centavos de ARS para evitar errores de redondeo.
+    price_cents: Mapped[int] = mapped_column(Integer)
+    deposit_percent: Mapped[int | None] = mapped_column(SmallInteger)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    position: Mapped[int] = mapped_column(SmallInteger, default=0)
+
+    salon: Mapped[Salon] = relationship(back_populates="services")
+    photos: Mapped[list["ServicePhoto"]] = relationship(
+        back_populates="service",
+        cascade="all, delete-orphan",
+        order_by="ServicePhoto.position",
+    )
+    staff: Mapped[list["Staff"]] = relationship(secondary=staff_services, back_populates="services")
+
+    __table_args__ = (
+        CheckConstraint("duration_minutes > 0", name="duration_positive"),
+        CheckConstraint("price_cents >= 0", name="price_non_negative"),
+        CheckConstraint(
+            "deposit_percent IS NULL OR deposit_percent BETWEEN 0 AND 100",
+            name="deposit_percent_range",
+        ),
+    )
+
+
+class ServicePhoto(Base):
+    __tablename__ = "service_photos"
+
+    id: Mapped[uuid.UUID] = _uuid()
+    service_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("services.id", ondelete="CASCADE"), index=True
+    )
+    url: Mapped[str] = mapped_column(String(500))
+    position: Mapped[int] = mapped_column(SmallInteger, default=0)
+
+    service: Mapped[Service] = relationship(back_populates="photos")
+
+
+class Staff(Timestamped, Base):
+    __tablename__ = "staff"
+
+    id: Mapped[uuid.UUID] = _uuid()
+    salon_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("salons.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(120))
+    photo_url: Mapped[str | None] = mapped_column(String(500))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+    salon: Mapped[Salon] = relationship(back_populates="staff")
+    services: Mapped[list[Service]] = relationship(secondary=staff_services, back_populates="staff")
+    schedule: Mapped[list["StaffSchedule"]] = relationship(
+        back_populates="staff", cascade="all, delete-orphan"
+    )
+
+
+class StaffSchedule(Base):
+    """Franja semanal de trabajo. weekday: 0=lunes … 6=domingo. Hora local del salón."""
+
+    __tablename__ = "staff_schedules"
+
+    id: Mapped[uuid.UUID] = _uuid()
+    staff_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("staff.id", ondelete="CASCADE"), index=True
+    )
+    weekday: Mapped[int] = mapped_column(SmallInteger)
+    start_time: Mapped[time] = mapped_column(Time)
+    end_time: Mapped[time] = mapped_column(Time)
+
+    staff: Mapped[Staff] = relationship(back_populates="schedule")
+
+    __table_args__ = (
+        CheckConstraint("weekday BETWEEN 0 AND 6", name="weekday_range"),
+        CheckConstraint("end_time > start_time", name="time_order"),
+    )
+
+
+class Promotion(Timestamped, Base):
+    __tablename__ = "promotions"
+
+    id: Mapped[uuid.UUID] = _uuid()
+    salon_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("salons.id", ondelete="CASCADE"), index=True
+    )
+    service_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("services.id", ondelete="SET NULL")
+    )
+    title: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str | None] = mapped_column(Text)
+    image_url: Mapped[str | None] = mapped_column(String(500))
+    discount_percent: Mapped[int | None] = mapped_column(SmallInteger)
+    starts_on: Mapped[date | None] = mapped_column(Date)
+    ends_on: Mapped[date | None] = mapped_column(Date)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+    salon: Mapped[Salon] = relationship(back_populates="promotions")
+
+    __table_args__ = (
+        CheckConstraint(
+            "discount_percent IS NULL OR discount_percent BETWEEN 1 AND 100",
+            name="discount_range",
+        ),
+    )
+
+
+class Booking(Timestamped, Base):
+    __tablename__ = "bookings"
+
+    id: Mapped[uuid.UUID] = _uuid()
+    salon_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("salons.id", ondelete="CASCADE"), index=True
+    )
+    service_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("services.id", ondelete="RESTRICT"))
+    staff_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("staff.id", ondelete="RESTRICT"), index=True
+    )
+    client_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    status: Mapped[BookingStatus] = mapped_column(
+        Enum(BookingStatus, name="booking_status"), index=True
+    )
+    price_cents: Mapped[int] = mapped_column(Integer)
+    deposit_cents: Mapped[int] = mapped_column(Integer, default=0)
+    hold_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    client_notes: Mapped[str | None] = mapped_column(Text)
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    service: Mapped[Service] = relationship()
+    staff: Mapped[Staff] = relationship()
+    salon: Mapped[Salon] = relationship()
+
+    __table_args__ = (
+        CheckConstraint("ends_at > starts_at", name="time_order"),
+        # Bloqueo de doble reserva a nivel base: dos turnos activos del mismo
+        # profesional no pueden superponerse, aun con requests concurrentes.
+        ExcludeConstraint(
+            ("staff_id", "="),
+            (text("tstzrange(starts_at, ends_at, '[)')"), "&&"),
+            name="no_overlapping_bookings",
+            using="gist",
+            where=text("status IN ('pending_deposit', 'confirmed')"),
+        ),
+    )

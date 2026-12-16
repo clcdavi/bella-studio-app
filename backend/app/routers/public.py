@@ -1,0 +1,127 @@
+"""Endpoints públicos para la app de clientes."""
+
+import uuid
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, HTTPException, Query, status
+from sqlalchemy import or_, select
+from sqlalchemy.orm import selectinload
+
+from app.deps import DB
+from app.models import Salon, Service
+from app.schemas import PublicSalon, PublicSalonSummary, Slot
+from app.services.availability import available_slots
+from app.services.geo import distance_km_expr
+from app.services.visibility import public_salon, visible
+
+router = APIRouter(prefix="/salons", tags=["público"])
+
+
+async def load_public_salon(db: DB, slug: str) -> Salon:
+    salon = await db.scalar(
+        select(Salon)
+        .where(Salon.slug == slug, Salon.is_published.is_(True))
+        .options(
+            selectinload(Salon.services).selectinload(Service.photos),
+            selectinload(Salon.staff),
+            selectinload(Salon.promotions),
+        )
+    )
+    if salon is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Salón no encontrado")
+    return salon
+
+
+@router.get("", response_model=list[PublicSalonSummary])
+async def list_salons(
+    db: DB,
+    q: str | None = Query(default=None, max_length=80, description="Nombre o servicio"),
+    city: str | None = None,
+    category: str | None = None,
+    lat: float | None = Query(default=None, ge=-90, le=90),
+    lng: float | None = Query(default=None, ge=-180, le=180),
+    radius_km: float = Query(default=15, gt=0, le=200),
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> list[PublicSalonSummary]:
+    stmt = select(Salon).where(Salon.is_published.is_(True))
+    if q:
+        like = f"%{q}%"
+        stmt = stmt.where(
+            or_(
+                Salon.name.ilike(like),
+                Salon.services.any((Service.name.ilike(like)) & Service.is_active.is_(True)),
+            )
+        )
+    if city:
+        stmt = stmt.where(Salon.city.ilike(city))
+    if category:
+        stmt = stmt.where(
+            Salon.services.any((Service.category.ilike(category)) & Service.is_active.is_(True))
+        )
+
+    near = lat is not None and lng is not None
+    if near:
+        dist = distance_km_expr(Salon.latitude, Salon.longitude, lat, lng).label("distance_km")
+        stmt = (
+            stmt.add_columns(dist)
+            .where(Salon.latitude.is_not(None), Salon.longitude.is_not(None))
+            .where(dist <= radius_km)
+            .order_by(dist)
+        )
+    else:
+        stmt = stmt.order_by(Salon.name)
+    rows = (await db.execute(stmt.limit(limit).offset(offset))).all()
+
+    out = []
+    for row in rows:
+        salon: Salon = row[0]
+        show_addr = visible(salon, "address")
+        out.append(
+            PublicSalonSummary(
+                id=salon.id,
+                slug=salon.slug,
+                name=salon.name,
+                city=salon.city,
+                logo_url=salon.logo_url,
+                cover_url=salon.cover_url,
+                address=salon.address if show_addr else None,
+                latitude=salon.latitude if show_addr else None,
+                longitude=salon.longitude if show_addr else None,
+                distance_km=round(row[1], 2) if near else None,
+            )
+        )
+    return out
+
+
+@router.get("/{slug}", response_model=PublicSalon)
+async def get_salon(slug: str, db: DB) -> PublicSalon:
+    salon = await load_public_salon(db, slug)
+    today = datetime.now(ZoneInfo(salon.timezone)).date()
+    return public_salon(salon, today)
+
+
+@router.get("/{slug}/services/{service_id}/slots", response_model=list[Slot])
+async def get_slots(
+    slug: str,
+    service_id: uuid.UUID,
+    db: DB,
+    day: date = Query(alias="date"),
+    staff_id: uuid.UUID | None = None,
+) -> list[Slot]:
+    salon = await load_public_salon(db, slug)
+    service = next((s for s in salon.services if s.id == service_id and s.is_active), None)
+    if service is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Servicio no encontrado")
+    show_staff = visible(salon, "staff")
+    slots = await available_slots(db, salon, service, day, staff_id)
+    return [
+        Slot(
+            staff_id=m.id,
+            staff_name=m.name if show_staff else None,
+            starts_at=start,
+            ends_at=end,
+        )
+        for m, start, end in slots
+    ]
