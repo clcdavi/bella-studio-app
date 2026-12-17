@@ -49,6 +49,10 @@ async def test_book_and_slot_disappears(client, salon):
 
     mine = (await client.get("/me/bookings", headers=cli)).json()
     assert len(mine) == 1
+    assert mine[0]["salon_name"] == "Bella Uñas San Fernando"
+    assert mine[0]["service_name"] == "Esmaltado semipermanente"
+    assert mine[0]["staff_name"] == "Ana"
+    assert mine[0]["client_phone"] is None
 
 
 async def test_double_booking_rejected(client, salon):
@@ -157,6 +161,7 @@ async def test_owner_confirms_deposit(client, salon):
         headers=salon["owner"],
     )
     assert [b["id"] for b in agenda.json()] == [bid]
+    assert agenda.json()[0]["client_name"] == "Test User"
 
 
 async def test_client_cancel_frees_slot(client, salon):
@@ -184,3 +189,17 @@ async def test_cancel_window_enforced(client, salon):
         await s.commit()
     r = await client.post(f"/me/bookings/{bid}/cancel", headers=a)
     assert r.status_code == 409
+
+
+async def test_availability_by_day(client, salon):
+    day = next_monday()
+    slug, svc = salon["salon"]["slug"], salon["service"]["id"]
+    r = await client.get(
+        f"/salons/{slug}/services/{svc}/availability",
+        params={"from": day.isoformat(), "days": 7},
+    )
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert len(data) == 7
+    assert data[0] == {"date": day.isoformat(), "free_slots": 13}
+    assert all(d["free_slots"] == 0 for d in data[1:])

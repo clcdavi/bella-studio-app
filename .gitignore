@@ -8,3 +8,6 @@ node_modules/
 .expo/
 dist/
 *.egg-info/
+media/
+infra/backups/
+infra/.env

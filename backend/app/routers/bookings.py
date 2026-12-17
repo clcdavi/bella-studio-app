@@ -3,7 +3,7 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, HTTPException, status
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
@@ -11,7 +11,8 @@ from sqlalchemy.orm import selectinload
 from app.config import get_settings
 from app.deps import DB, CurrentUser
 from app.models import Booking, BookingStatus, Salon, Service, Staff
-from app.schemas import BookingIn, BookingOut
+from app.schemas import BookingDetailOut, BookingIn, BookingOut
+from app.services import gestion, notifications
 from app.services.availability import eligible_staff, fits_schedule
 from app.services.pricing import deposit_cents_for
 
@@ -22,7 +23,7 @@ EXCLUSION_VIOLATION = "23P01"
 
 async def release_expired_holds(db: DB, now: datetime) -> None:
     """Libera turnos cuya seña no se pagó a tiempo, para que no bloqueen el horario."""
-    await db.execute(
+    res = await db.execute(
         update(Booking)
         .where(
             Booking.status == BookingStatus.pending_deposit,
@@ -30,13 +31,17 @@ async def release_expired_holds(db: DB, now: datetime) -> None:
             Booking.hold_expires_at <= now,
         )
         .values(status=BookingStatus.cancelled, cancelled_at=now)
+        .returning(Booking.id, Booking.salon_id)
     )
+    await gestion.enqueue_many(db, [(r.id, r.salon_id) for r in res])
 
 
 @router.post(
     "/salons/{slug}/bookings", response_model=BookingOut, status_code=status.HTTP_201_CREATED
 )
-async def create_booking(slug: str, data: BookingIn, user: CurrentUser, db: DB) -> Booking:
+async def create_booking(
+    slug: str, data: BookingIn, user: CurrentUser, db: DB, background: BackgroundTasks
+) -> Booking:
     now = datetime.now(UTC)
     salon = await db.scalar(select(Salon).where(Salon.slug == slug, Salon.is_published.is_(True)))
     if salon is None:
@@ -68,6 +73,10 @@ async def create_booking(slug: str, data: BookingIn, user: CurrentUser, db: DB) 
     hold_minutes = get_settings().deposit_hold_minutes
 
     for member in candidates:
+        # Serializa reservas y bloqueos de Gestión de la misma profesional.
+        await db.execute(select(Staff.id).where(Staff.id == member.id).with_for_update())
+        if await gestion.blocked(db, salon.id, member.id, starts_at, ends_at):
+            continue
         booking = Booking(
             salon_id=salon.id,
             service_id=service.id,
@@ -91,25 +100,38 @@ async def create_booking(slug: str, data: BookingIn, user: CurrentUser, db: DB) 
             ):
                 continue  # otro turno ganó ese horario; probar con otra profesional
             raise
+        await gestion.enqueue(db, booking, "booking.created")
         await db.commit()
+        background.add_task(notifications.booking_created, booking.id)
         return booking
 
     await db.rollback()
     raise HTTPException(status.HTTP_409_CONFLICT, "Horario no disponible")
 
 
-@router.get("/me/bookings", response_model=list[BookingOut])
-async def my_bookings(user: CurrentUser, db: DB, upcoming: bool = True) -> list[Booking]:
-    stmt = select(Booking).where(Booking.client_id == user.id)
+DETAIL_LOAD = (
+    selectinload(Booking.salon),
+    selectinload(Booking.service),
+    selectinload(Booking.staff),
+    selectinload(Booking.client),
+    selectinload(Booking.payments),
+)
+
+
+@router.get("/me/bookings", response_model=list[BookingDetailOut])
+async def my_bookings(user: CurrentUser, db: DB, upcoming: bool = True) -> list[BookingDetailOut]:
+    stmt = select(Booking).where(Booking.client_id == user.id).options(*DETAIL_LOAD)
     if upcoming:
         stmt = stmt.where(Booking.ends_at >= datetime.now(UTC)).order_by(Booking.starts_at)
     else:
         stmt = stmt.order_by(Booking.starts_at.desc())
-    return list(await db.scalars(stmt.limit(100)))
+    return [BookingDetailOut.from_booking(b) for b in await db.scalars(stmt.limit(100))]
 
 
 @router.post("/me/bookings/{booking_id}/cancel", response_model=BookingOut)
-async def cancel_my_booking(booking_id: uuid.UUID, user: CurrentUser, db: DB) -> Booking:
+async def cancel_my_booking(
+    booking_id: uuid.UUID, user: CurrentUser, db: DB, background: BackgroundTasks
+) -> Booking:
     booking = await db.scalar(
         select(Booking)
         .where(Booking.id == booking_id, Booking.client_id == user.id)
@@ -129,5 +151,7 @@ async def cancel_my_booking(booking_id: uuid.UUID, user: CurrentUser, db: DB) ->
         )
     booking.status = BookingStatus.cancelled
     booking.cancelled_at = now
+    await gestion.enqueue(db, booking)
     await db.commit()
+    background.add_task(notifications.booking_cancelled, booking.id, True)
     return booking

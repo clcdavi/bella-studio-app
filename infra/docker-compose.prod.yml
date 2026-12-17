@@ -1,0 +1,105 @@
+# Producción beta en el VPS (arm64). Red, base y volúmenes propios: nada compartido con Gestión.
+# Uso: cd infra && cp .env.prod.example .env && docker compose -f docker-compose.prod.yml up -d
+name: bella-marketplace
+
+x-api-env: &api-env
+  DATABASE_URL: postgresql+asyncpg://bella:${POSTGRES_PASSWORD}@db:5432/bella
+  JWT_SECRET: ${JWT_SECRET}
+  DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:-}
+  ENVIRONMENT: production
+  PUBLIC_BASE_URL: https://${API_HOST}
+  CORS_ORIGINS: '["https://${WEB_HOST}"]'
+  MEDIA_DIR: /app/media
+  MP_CLIENT_ID: ${MP_CLIENT_ID:-}
+  MP_CLIENT_SECRET: ${MP_CLIENT_SECRET:-}
+  MP_WEBHOOK_SECRET: ${MP_WEBHOOK_SECRET:-}
+  MP_MARKETPLACE_FEE_PERCENT: ${MP_MARKETPLACE_FEE_PERCENT:-0}
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: bella
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: bella
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bella"]
+      interval: 10s
+      retries: 10
+    networks: [internal]
+    mem_limit: 512m
+
+  api:
+    image: ${API_IMAGE:-ghcr.io/clcdavi/bella-studio-api:latest}
+    build: ../backend
+    restart: unless-stopped
+    environment: *api-env
+    command: >
+      sh -c "alembic upgrade head &&
+             uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2
+             --proxy-headers --forwarded-allow-ips='*'"
+    volumes: [media:/app/media]
+    depends_on:
+      db: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      retries: 3
+    networks: [internal]
+    mem_limit: 512m
+
+  worker:
+    image: ${API_IMAGE:-ghcr.io/clcdavi/bella-studio-api:latest}
+    build: ../backend
+    restart: unless-stopped
+    environment: *api-env
+    command: python -m app.jobs
+    depends_on:
+      api: {condition: service_healthy}
+    networks: [internal]
+    mem_limit: 256m
+
+  web:
+    image: ${WEB_IMAGE:-ghcr.io/clcdavi/bella-studio-web:latest}
+    build:
+      context: ../mobile
+      args:
+        EXPO_PUBLIC_API_URL: https://${API_HOST}
+    restart: unless-stopped
+    networks: [internal]
+    mem_limit: 64m
+
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    # Dump diario comprimido; conserva 14 días.
+    entrypoint: >
+      sh -c 'while true; do
+        pg_dump -h db -U bella bella | gzip > /backups/bella-$$(date +%F).sql.gz &&
+        find /backups -name "bella-*.sql.gz" -mtime +14 -delete;
+        sleep 86400; done'
+    volumes: [./backups:/backups]
+    depends_on:
+      db: {condition: service_healthy}
+    networks: [internal]
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on: [api, web]
+    networks: [internal]
+
+volumes:
+  db:
+  media:
+
+networks:
+  internal:
+    name: bella_marketplace

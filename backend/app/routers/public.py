@@ -1,7 +1,7 @@
 """Endpoints públicos para la app de clientes."""
 
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Query, status
@@ -10,7 +10,7 @@ from sqlalchemy.orm import selectinload
 
 from app.deps import DB
 from app.models import Salon, Service
-from app.schemas import PublicSalon, PublicSalonSummary, Slot
+from app.schemas import DayAvailability, PublicSalon, PublicSalonSummary, Slot
 from app.services.availability import available_slots
 from app.services.geo import distance_km_expr
 from app.services.visibility import public_salon, visible
@@ -125,3 +125,26 @@ async def get_slots(
         )
         for m, start, end in slots
     ]
+
+
+@router.get("/{slug}/services/{service_id}/availability", response_model=list[DayAvailability])
+async def get_availability(
+    slug: str,
+    service_id: uuid.UUID,
+    db: DB,
+    start: date | None = Query(default=None, alias="from"),
+    days: int = Query(default=14, ge=1, le=31),
+    staff_id: uuid.UUID | None = None,
+) -> list[DayAvailability]:
+    """Cantidad de horarios libres por día, para marcar el calendario."""
+    salon = await load_public_salon(db, slug)
+    service = next((s for s in salon.services if s.id == service_id and s.is_active), None)
+    if service is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Servicio no encontrado")
+    first = start or datetime.now(ZoneInfo(salon.timezone)).date()
+    out = []
+    for i in range(days):
+        day = first + timedelta(days=i)
+        slots = await available_slots(db, salon, service, day, staff_id)
+        out.append(DayAvailability(date=day, free_slots=len({s[1] for s in slots})))
+    return out

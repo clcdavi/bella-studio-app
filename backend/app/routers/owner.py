@@ -5,9 +5,19 @@ import unicodedata
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, HTTPException, Query, Response, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    File,
+    HTTPException,
+    Query,
+    Response,
+    UploadFile,
+    status,
+)
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
+from starlette.concurrency import run_in_threadpool
 
 from app.deps import DB, CurrentOwner, OwnedSalon
 from app.models import (
@@ -20,7 +30,9 @@ from app.models import (
     Staff,
     StaffSchedule,
 )
+from app.routers.bookings import DETAIL_LOAD
 from app.schemas import (
+    BookingDetailOut,
     BookingOut,
     BookingStatusIn,
     PhotoIn,
@@ -38,6 +50,8 @@ from app.schemas import (
     StaffOwnerOut,
     VisibilityIn,
 )
+from app.services import gestion, notifications
+from app.services.media import InvalidImage, save_image
 
 router = APIRouter(prefix="/owner", tags=["panel dueño"])
 
@@ -104,6 +118,18 @@ async def update_visibility(data: VisibilityIn, salon: OwnedSalon, db: DB) -> Sa
     salon.visibility = {**salon.visibility, **data.model_dump(exclude_none=True)}
     await db.commit()
     return salon
+
+
+# ---------- Imágenes ----------
+@router.post("/salons/{salon_id}/uploads", status_code=status.HTTP_201_CREATED)
+async def upload_image(salon: OwnedSalon, file: UploadFile = File(...)) -> dict[str, str]:
+    """Sube una imagen y devuelve su URL para usar en logo, portada, fotos o promos."""
+    data = await file.read()
+    try:
+        url = await run_in_threadpool(save_image, data, str(salon.id))
+    except InvalidImage as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
+    return {"url": url}
 
 
 # ---------- Servicios ----------
@@ -202,6 +228,7 @@ def _staff_out(member: Staff) -> StaffOwnerOut:
         name=member.name,
         photo_url=member.photo_url,
         is_active=member.is_active,
+        external_ref=member.external_ref,
         service_ids=[s.id for s in member.services],
         schedule=[
             ScheduleBlock(weekday=b.weekday, start_time=b.start_time, end_time=b.end_time)
@@ -239,6 +266,17 @@ async def _apply_staff(db: DB, salon: Salon, member: Staff, data: StaffIn) -> No
     member.name = data.name
     member.photo_url = data.photo_url
     member.is_active = data.is_active
+    if "external_ref" in data.model_fields_set:
+        ref = (data.external_ref or "").strip() or None
+        if ref:
+            taken = await db.scalar(
+                select(Staff.id).where(
+                    Staff.salon_id == salon.id, Staff.external_ref == ref, Staff.id != member.id
+                )
+            )
+            if taken:
+                raise HTTPException(status.HTTP_409_CONFLICT, "Ese id de Gestión ya está en uso")
+        member.external_ref = ref
     member.services = services
     member.schedule = [StaffSchedule(**b.model_dump()) for b in data.schedule]
 
@@ -360,27 +398,36 @@ ALLOWED_TRANSITIONS = {
 }
 
 
-@router.get("/salons/{salon_id}/bookings", response_model=list[BookingOut])
+@router.get("/salons/{salon_id}/bookings", response_model=list[BookingDetailOut])
 async def list_bookings(
     salon: OwnedSalon,
     db: DB,
     date_from: datetime = Query(alias="from"),
     date_to: datetime = Query(alias="to"),
     staff_id: uuid.UUID | None = None,
-) -> list[Booking]:
-    stmt = select(Booking).where(
-        Booking.salon_id == salon.id,
-        Booking.starts_at < date_to,
-        Booking.ends_at > date_from,
+) -> list[BookingDetailOut]:
+    stmt = (
+        select(Booking)
+        .options(*DETAIL_LOAD)
+        .where(
+            Booking.salon_id == salon.id,
+            Booking.starts_at < date_to,
+            Booking.ends_at > date_from,
+        )
     )
     if staff_id:
         stmt = stmt.where(Booking.staff_id == staff_id)
-    return list(await db.scalars(stmt.order_by(Booking.starts_at).limit(500)))
+    rows = await db.scalars(stmt.order_by(Booking.starts_at).limit(500))
+    return [BookingDetailOut.from_booking(b, include_client=True) for b in rows]
 
 
 @router.patch("/salons/{salon_id}/bookings/{booking_id}", response_model=BookingOut)
 async def set_booking_status(
-    booking_id: uuid.UUID, data: BookingStatusIn, salon: OwnedSalon, db: DB
+    booking_id: uuid.UUID,
+    data: BookingStatusIn,
+    salon: OwnedSalon,
+    db: DB,
+    background: BackgroundTasks,
 ) -> Booking:
     booking = await db.scalar(
         select(Booking)
@@ -399,5 +446,10 @@ async def set_booking_status(
         booking.hold_expires_at = None  # seña recibida (manual hasta integrar Mercado Pago)
     if data.status == BookingStatus.cancelled:
         booking.cancelled_at = datetime.now(UTC)
+    await gestion.enqueue(db, booking)
     await db.commit()
+    if data.status == BookingStatus.confirmed:
+        background.add_task(notifications.booking_confirmed, booking.id)
+    elif data.status == BookingStatus.cancelled:
+        background.add_task(notifications.booking_cancelled, booking.id, False)
     return booking

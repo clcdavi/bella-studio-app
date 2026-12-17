@@ -13,12 +13,14 @@ from sqlalchemy import (
     Enum,
     Float,
     ForeignKey,
+    Index,
     Integer,
     SmallInteger,
     String,
     Table,
     Text,
     Time,
+    UniqueConstraint,
     func,
     text,
 )
@@ -194,12 +196,16 @@ class Staff(Timestamped, Base):
     name: Mapped[str] = mapped_column(String(120))
     photo_url: Mapped[str | None] = mapped_column(String(500))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Id de la profesional en Bella Studio Gestión (integración opcional).
+    external_ref: Mapped[str | None] = mapped_column(String(64))
 
     salon: Mapped[Salon] = relationship(back_populates="staff")
     services: Mapped[list[Service]] = relationship(secondary=staff_services, back_populates="staff")
     schedule: Mapped[list["StaffSchedule"]] = relationship(
         back_populates="staff", cascade="all, delete-orphan"
     )
+
+    __table_args__ = (UniqueConstraint("salon_id", "external_ref", name="staff_external_ref"),)
 
 
 class StaffSchedule(Base):
@@ -275,10 +281,15 @@ class Booking(Timestamped, Base):
     hold_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     client_notes: Mapped[str | None] = mapped_column(Text)
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reminder_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     service: Mapped[Service] = relationship()
     staff: Mapped[Staff] = relationship()
     salon: Mapped[Salon] = relationship()
+    client: Mapped[User] = relationship()
+    payments: Mapped[list["Payment"]] = relationship(
+        back_populates="booking", order_by="Payment.created_at"
+    )
 
     __table_args__ = (
         CheckConstraint("ends_at > starts_at", name="time_order"),
@@ -290,5 +301,140 @@ class Booking(Timestamped, Base):
             name="no_overlapping_bookings",
             using="gist",
             where=text("status IN ('pending_deposit', 'confirmed')"),
+        ),
+    )
+
+
+class MercadoPagoAccount(Timestamped, Base):
+    """Cuenta de Mercado Pago vinculada por el salón (OAuth). Tokens cifrados."""
+
+    __tablename__ = "mercadopago_accounts"
+
+    id: Mapped[uuid.UUID] = _uuid()
+    salon_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("salons.id", ondelete="CASCADE"), unique=True
+    )
+    mp_user_id: Mapped[str] = mapped_column(String(40))
+    access_token_enc: Mapped[str] = mapped_column(Text)
+    refresh_token_enc: Mapped[str | None] = mapped_column(Text)
+    public_key: Mapped[str | None] = mapped_column(String(120))
+    live_mode: Mapped[bool] = mapped_column(Boolean, default=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PaymentStatus(enum.StrEnum):
+    pending = "pending"
+    approved = "approved"
+    rejected = "rejected"
+    cancelled = "cancelled"
+    refunded = "refunded"
+    # Pago aprobado pero el turno ya no estaba disponible: el salón debe devolverlo.
+    refund_needed = "refund_needed"
+
+
+class Payment(Timestamped, Base):
+    __tablename__ = "payments"
+
+    id: Mapped[uuid.UUID] = _uuid()
+    booking_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("bookings.id", ondelete="CASCADE"), index=True
+    )
+    provider: Mapped[str] = mapped_column(String(20), default="mercadopago")
+    preference_id: Mapped[str | None] = mapped_column(String(80), index=True)
+    provider_payment_id: Mapped[str | None] = mapped_column(String(40), unique=True)
+    status: Mapped[PaymentStatus] = mapped_column(
+        Enum(PaymentStatus, name="payment_status"), default=PaymentStatus.pending
+    )
+    amount_cents: Mapped[int] = mapped_column(Integer)
+    raw: Mapped[dict | None] = mapped_column(JSONB)
+
+    booking: Mapped[Booking] = relationship(back_populates="payments")
+
+
+class PushToken(Timestamped, Base):
+    """Token de Expo Push de un dispositivo del usuario."""
+
+    __tablename__ = "push_tokens"
+
+    id: Mapped[uuid.UUID] = _uuid()
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    token: Mapped[str] = mapped_column(String(200), unique=True)
+    platform: Mapped[str | None] = mapped_column(String(20))
+
+
+# ---------- Integración con Bella Studio Gestión ----------
+class GestionIntegration(Timestamped, Base):
+    """Vínculo opcional de un salón con su instancia de Bella Studio Gestión.
+
+    Gestión llama a la API del marketplace con `api_key` (guardamos solo el hash) y
+    el marketplace le avisa cambios de turnos a `webhook_url`, firmados con
+    `webhook_secret` (cifrado en la base).
+    """
+
+    __tablename__ = "gestion_integrations"
+
+    id: Mapped[uuid.UUID] = _uuid()
+    salon_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("salons.id", ondelete="CASCADE"), unique=True
+    )
+    api_key_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    api_key_prefix: Mapped[str] = mapped_column(String(16))
+    webhook_url: Mapped[str | None] = mapped_column(String(500))
+    webhook_secret_enc: Mapped[str] = mapped_column(Text)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_delivery_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+
+
+class StaffBlock(Timestamped, Base):
+    """Horario ocupado que viene de Gestión (turnos tomados por teléfono, en el local,
+    etc.). Sin profesional = ocupa a todo el salón."""
+
+    __tablename__ = "staff_blocks"
+
+    id: Mapped[uuid.UUID] = _uuid()
+    salon_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("salons.id", ondelete="CASCADE"), index=True
+    )
+    staff_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("staff.id", ondelete="CASCADE"), index=True
+    )
+    external_id: Mapped[str] = mapped_column(String(64))
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    note: Mapped[str | None] = mapped_column(String(200))
+
+    __table_args__ = (
+        CheckConstraint("ends_at > starts_at", name="time_order"),
+        UniqueConstraint("salon_id", "external_id", name="staff_block_external_id"),
+    )
+
+
+class OutboxEvent(Base):
+    """Bandeja de salida (patrón outbox): se escribe en la misma transacción que el
+    cambio del turno y el worker la entrega a Gestión con reintentos."""
+
+    __tablename__ = "outbox_events"
+
+    id: Mapped[uuid.UUID] = _uuid()
+    salon_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("salons.id", ondelete="CASCADE"))
+    booking_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("bookings.id", ondelete="CASCADE"))
+    event_type: Mapped[str] = mapped_column(String(40))
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    next_attempt_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        Index(
+            "ix_outbox_pending",
+            "next_attempt_at",
+            postgresql_where=text("delivered_at IS NULL"),
         ),
     )

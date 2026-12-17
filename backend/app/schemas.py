@@ -167,6 +167,8 @@ class StaffIn(BaseModel):
     is_active: bool = True
     service_ids: list[uuid.UUID] = []
     schedule: list[ScheduleBlock] = []
+    # Id de la profesional en Bella Studio Gestión. Omitido = no se cambia.
+    external_ref: str | None = Field(default=None, max_length=64)
 
 
 class StaffOwnerOut(ORM):
@@ -174,6 +176,7 @@ class StaffOwnerOut(ORM):
     name: str
     photo_url: str | None
     is_active: bool
+    external_ref: str | None = None
     service_ids: list[uuid.UUID]
     schedule: list[ScheduleBlock]
 
@@ -246,6 +249,11 @@ class Slot(BaseModel):
     ends_at: datetime
 
 
+class DayAvailability(BaseModel):
+    date: date
+    free_slots: int
+
+
 class BookingIn(BaseModel):
     service_id: uuid.UUID
     starts_at: datetime
@@ -273,6 +281,36 @@ class BookingOut(ORM):
     deposit_cents: int
     hold_expires_at: datetime | None
     client_notes: str | None
+
+
+class BookingDetailOut(BookingOut):
+    """Turno con nombres para listas (cliente y agenda del dueño)."""
+
+    salon_name: str
+    salon_slug: str
+    salon_timezone: str
+    service_name: str
+    staff_name: str
+    client_name: str | None = None
+    client_phone: str | None = None
+    # Estado del último pago online de la seña (None = sin pago online).
+    payment_status: str | None = None
+
+    @classmethod
+    def from_booking(cls, b, include_client: bool = False) -> "BookingDetailOut":
+        return cls.model_validate(
+            {
+                **BookingOut.model_validate(b).model_dump(),
+                "salon_name": b.salon.name,
+                "salon_slug": b.salon.slug,
+                "salon_timezone": b.salon.timezone,
+                "service_name": b.service.name,
+                "staff_name": b.staff.name,
+                "client_name": b.client.full_name if include_client else None,
+                "client_phone": b.client.phone if include_client else None,
+                "payment_status": b.payments[-1].status.value if b.payments else None,
+            }
+        )
 
 
 class BookingStatusIn(BaseModel):

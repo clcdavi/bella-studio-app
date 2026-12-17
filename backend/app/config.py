@@ -16,8 +16,33 @@ class Settings(BaseSettings):
     currency: str = "ARS"
     cors_origins: list[str] = ["*"]
     # Minutos que se reserva un turno a la espera de la seña antes de liberarse.
-    deposit_hold_minutes: int = 15
+    deposit_hold_minutes: int = 30
     slot_step_minutes: int = 15
+    # Archivos subidos (fotos). En beta: disco local servido en /media.
+    media_dir: str = "media"
+    public_base_url: str = "http://localhost:8000"
+    max_upload_mb: int = 8
+    # Clave para cifrar tokens de terceros (Mercado Pago). Vacía = derivada de jwt_secret.
+    data_encryption_key: str = ""
+
+    # Mercado Pago (modelo marketplace: cada salón vincula su cuenta por OAuth).
+    mp_client_id: str = ""
+    mp_client_secret: str = ""
+    mp_webhook_secret: str = ""
+    mp_marketplace_fee_percent: float = 0.0
+    mp_api_url: str = "https://api.mercadopago.com"
+    mp_auth_url: str = "https://auth.mercadopago.com/authorization"
+    # Notificaciones push (Expo). Vacío = no se envían.
+    expo_push_url: str = "https://exp.host/--/api/v2/push/send"
+    push_enabled: bool = True
+    reminder_hours_before: int = 24
+
+    # Deep link para volver a la app después de pagar.
+    app_scheme: str = "bellastudio"
+
+    @property
+    def mp_enabled(self) -> bool:
+        return bool(self.mp_client_id and self.mp_client_secret)
 
 
 @lru_cache
