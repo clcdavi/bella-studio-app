@@ -12,13 +12,22 @@ def is_current(promo: Promotion, today: date) -> bool:
     )
 
 
-def price_cents_for(service: Service, promotions: Iterable[Promotion], today: date) -> int:
-    """Precio final con la mejor promo vigente al momento de reservar (no se acumulan)."""
+def applies_on(promo: Promotion, day: date) -> bool:
+    """La promo descuenta en un turno de ese día."""
+    return (
+        promo.auto_apply
+        and is_current(promo, day)
+        and (not promo.weekdays or day.weekday() in promo.weekdays)
+    )
+
+
+def price_cents_for(service: Service, promotions: Iterable[Promotion], day: date) -> int:
+    """Precio de un turno de ese día con la mejor promo que le toca (no se acumulan)."""
     discount = max(
         (
             p.discount_percent or 0
             for p in promotions
-            if is_current(p, today) and p.service_id in (None, service.id)
+            if applies_on(p, day) and p.service_id in (None, service.id)
         ),
         default=0,
     )

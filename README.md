@@ -43,7 +43,7 @@ Tests (necesitan Postgres con base `bella_test`):
 - **Doble reserva imposible**: restricción de exclusión `GiST` en Postgres (`staff_id` + rango horario) sobre turnos activos. Resiste requests concurrentes; test incluido.
 - **Seña**: turno queda `pending_deposit` y bloquea el horario `DEPOSIT_HOLD_MINUTES` (30). Sin pago, se libera. Sin Mercado Pago vinculado se coordina a mano y dura `MANUAL_DEPOSIT_HOLD_HOURS` (24, nunca más allá del turno).
 - **Mercado Pago (marketplace)**: cada salón vincula su cuenta por OAuth; la seña va directo al salón (comisión opcional `MP_MARKETPLACE_FEE_PERCENT`). Webhook con firma HMAC confirma el turno. Pago tardío con horario tomado → `refund_needed`. Cancelar un turno con seña paga también lo marca y avisa al salón; la devolución se hace desde Mercado Pago. Tokens cifrados en base. Sin cuenta vinculada: el dueño confirma la seña a mano.
-- **Promos**: el descuento se aplica solo al precio, si la promo está vigente el día que se reserva. Con varias, gana la mayor; no se acumulan.
+- **Promos**: el descuento se aplica solo al precio, según la fecha y el día de la semana **del turno**. Cada salón configura en Panel → Promos: %, servicio, fechas, días y si descuenta solo o es un aviso. Con varias, gana la mayor; no se acumulan.
 - **Límites**: intentos de login y registro (tabla `rate_limits`), 3 señas pendientes y 8 turnos activos por clienta.
 - **Visibilidad por campo**: dueño elige mostrar teléfono, WhatsApp, email, Instagram, dirección, precios, staff. Con la dirección oculta, la distancia es aproximada (~1 km).
 - **Montos** en centavos ARS (enteros). **Horarios** en `timestamptz`; agenda semanal en hora local del salón (`America/Argentina/Buenos_Aires`).

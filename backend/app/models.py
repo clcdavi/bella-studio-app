@@ -24,7 +24,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID, ExcludeConstraint
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID, ExcludeConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -252,6 +252,12 @@ class Promotion(Timestamped, Base):
     discount_percent: Mapped[int | None] = mapped_column(SmallInteger)
     starts_on: Mapped[date | None] = mapped_column(Date)
     ends_on: Mapped[date | None] = mapped_column(Date)
+    # Días del turno en que vale (0=lunes … 6=domingo). Vacío = todos.
+    weekdays: Mapped[list[int]] = mapped_column(
+        ARRAY(SmallInteger), default=list, server_default=text("'{}'")
+    )
+    # False = solo se anuncia; el salón aplica el descuento a mano.
+    auto_apply: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
     salon: Mapped[Salon] = relationship(back_populates="promotions")

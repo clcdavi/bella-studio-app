@@ -13,7 +13,10 @@ def visible(salon: Salon, field: str) -> bool:
 
 def public_salon(salon: Salon, today: date) -> PublicSalon:
     show_prices = visible(salon, "prices")
-    prices = {s.id: price_cents_for(s, salon.promotions, today) for s in salon.services}
+    # En la lista solo se descuentan las promos de todos los días; las demás dependen de la
+    # fecha del turno y se ven al elegirla.
+    everyday = [p for p in salon.promotions if not p.weekdays]
+    prices = {s.id: price_cents_for(s, everyday, today) for s in salon.services}
     services = [
         PublicService(
             id=s.id,

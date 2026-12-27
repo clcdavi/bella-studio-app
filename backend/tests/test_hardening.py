@@ -312,6 +312,8 @@ async def test_promo_discount_is_charged(client, salon):
         {"title": "Semi", "discount_percent": 20, "service_id": salon["service"]["id"]},
         {"title": "Vencida", "discount_percent": 90, "ends_on": str(today - timedelta(days=5))},
         {"title": "Apagada", "discount_percent": 80, "is_active": False},
+        {"title": "Solo aviso", "discount_percent": 70, "auto_apply": False},
+        {"title": "Domingos", "discount_percent": 60, "weekdays": [6]},
     ]:
         r = await client.post(f"/owner/salons/{sid}/promotions", json=promo, headers=salon["owner"])
         assert r.status_code == 201
@@ -321,6 +323,48 @@ async def test_promo_discount_is_charged(client, salon):
     b = (await _book(client, salon, cli)).json()
     assert (b["price_cents"], b["deposit_cents"]) == (1200000, 360000)
     assert svc["deposit_cents"] == b["deposit_cents"]
+
+
+async def test_weekday_promo_depends_on_booking_day(client, salon):
+    sid, slug, svc = salon["salon"]["id"], salon["salon"]["slug"], salon["service"]["id"]
+    promos = f"/owner/salons/{sid}/promotions"
+    body = {"title": "Lunes", "discount_percent": 50, "weekdays": [0, 0]}
+    promo = (await client.post(promos, json=body, headers=salon["owner"])).json()
+    assert promo["weekdays"] == [0] and promo["auto_apply"] is True
+    # La lista no promete un precio que depende del día.
+    listed = (await client.get(f"/salons/{slug}")).json()["services"][0]
+    assert (listed["price_cents"], listed["list_price_cents"]) == (1500000, None)
+    days = (
+        await client.get(
+            f"/salons/{slug}/services/{svc}/availability",
+            params={"from": str(next_monday()), "days": 2},
+        )
+    ).json()
+    assert [(d["price_cents"], d["list_price_cents"]) for d in days] == [
+        (750000, 1500000),
+        (1500000, None),
+    ]
+    cli = await register(client, "c@test.com")
+    assert (await _book(client, salon, cli)).json()["price_cents"] == 750000
+    # La dueña la edita y cambia en el acto.
+    body = {**body, "weekdays": [1]}
+    r = await client.put(f"{promos}/{promo['id']}", json=body, headers=salon["owner"])
+    assert r.status_code == 200
+    assert (await _book(client, salon, cli, 10)).json()["price_cents"] == 1500000
+    r = await client.post(promos, json={**body, "weekdays": [7]}, headers=salon["owner"])
+    assert r.status_code == 422
+
+
+async def test_promo_dates_use_booking_day(client, salon):
+    day = next_monday()
+    r = await client.post(
+        f"/owner/salons/{salon['salon']['id']}/promotions",
+        json={"title": "Ese lunes", "discount_percent": 10, "starts_on": str(day)},
+        headers=salon["owner"],
+    )
+    assert r.status_code == 201
+    cli = await register(client, "c@test.com")
+    assert (await _book(client, salon, cli)).json()["price_cents"] == 1350000
 
 
 # ---------- Privacidad ----------

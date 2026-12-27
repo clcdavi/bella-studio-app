@@ -1,6 +1,6 @@
 import uuid
 from datetime import date, datetime, time
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
@@ -217,7 +217,16 @@ class PromotionIn(BaseModel):
     discount_percent: int | None = Field(default=None, ge=1, le=100)
     starts_on: date | None = None
     ends_on: date | None = None
+    # Días del turno en que vale (0=lunes … 6=domingo). Vacío = todos.
+    weekdays: list[Annotated[int, Field(ge=0, le=6)]] = []
+    # False = solo se anuncia, no descuenta.
+    auto_apply: bool = True
     is_active: bool = True
+
+    @field_validator("weekdays")
+    @classmethod
+    def _unique_days(cls, v: list[int]) -> list[int]:
+        return sorted(set(v))
 
 
 class PromotionOut(ORM, PromotionIn):
@@ -280,6 +289,10 @@ class Slot(BaseModel):
 class DayAvailability(BaseModel):
     date: date
     free_slots: int
+    # Precio de un turno de ese día, con promo. None si el salón oculta precios.
+    price_cents: int | None = None
+    list_price_cents: int | None = None
+    deposit_cents: int | None = None
 
 
 class BookingIn(BaseModel):

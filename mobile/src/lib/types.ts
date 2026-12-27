@@ -49,6 +49,10 @@ export interface Promotion {
   discount_percent: number | null;
   starts_on: string | null;
   ends_on: string | null;
+  /** Días del turno en que vale: 0=lunes … 6=domingo. Vacío = todos. */
+  weekdays: number[];
+  /** false = solo se anuncia, no descuenta. */
+  auto_apply: boolean;
   is_active: boolean;
 }
 
@@ -63,6 +67,14 @@ export interface PublicSalon extends SalonSummary {
   services: PublicService[];
   staff: PublicStaff[];
   promotions: Promotion[];
+}
+
+export interface DayAvailability {
+  date: string;
+  free_slots: number;
+  price_cents: number | null;
+  list_price_cents: number | null;
+  deposit_cents: number | null;
 }
 
 export interface Slot {

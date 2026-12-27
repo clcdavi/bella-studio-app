@@ -5,6 +5,7 @@ import { FlatList, Pressable, View } from 'react-native';
 import { colors, space } from '@/components/theme';
 import { Badge, Body, Button, Card, EmptyState, ErrorState, Loading, Muted } from '@/components/ui';
 import { get } from '@/lib/api';
+import { formatWeekdays } from '@/lib/format';
 import type { Promotion } from '@/lib/types';
 import { useRequest } from '@/lib/use-request';
 
@@ -52,6 +53,8 @@ export default function Promos() {
                 </View>
                 <Muted>
                   {from || to ? `${from ?? 'hoy'} → ${to ?? 'sin fin'}` : 'Sin fecha de fin'}
+                  {item.weekdays.length ? ` · ${formatWeekdays(item.weekdays)}` : ''}
+                  {item.discount_percent && !item.auto_apply ? ' · solo aviso' : ''}
                   {item.is_active ? '' : ' · pausada'}
                 </Muted>
               </Card>

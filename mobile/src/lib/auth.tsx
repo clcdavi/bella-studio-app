@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
-import { ApiError, get, post, setAuthToken, setUnauthorizedHandler } from './api';
+import { ApiError, get, markAuthReady, post, setAuthToken, setUnauthorizedHandler } from './api';
 import { registerForPush, unregisterPush } from './push';
 import { getItem, setItem } from './storage';
 import type { Role, User } from './types';
@@ -90,8 +90,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     (async () => {
       try {
         const token = await getItem(TOKEN_KEY);
-        if (!token) return;
         setAuthToken(token);
+        markAuthReady();
+        if (!token) return;
         const saved = await getItem(USER_KEY);
         if (saved) {
           setUser(JSON.parse(saved) as User);
@@ -101,6 +102,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } catch {
         await clearSession().catch(() => undefined); // almacenamiento ilegible
       } finally {
+        markAuthReady();
         setLoading(false);
       }
     })();

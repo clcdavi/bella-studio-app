@@ -110,7 +110,9 @@ async def create_booking(
             or_(Promotion.service_id.is_(None), Promotion.service_id == service.id),
         )
     )
-    price = price_cents_for(service, promotions, now.astimezone(ZoneInfo(salon.timezone)).date())
+    price = price_cents_for(
+        service, promotions, starts_at.astimezone(ZoneInfo(salon.timezone)).date()
+    )
     deposit = deposit_cents_for(salon, service, price)
     if user.id != salon.owner_id:  # la dueña puede cargar turnos de sus clientas
         await check_client_limits(db, user.id, now, deposit)
