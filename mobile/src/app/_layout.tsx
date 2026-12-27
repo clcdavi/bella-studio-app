@@ -4,7 +4,7 @@ import { Manrope_500Medium } from '@expo-google-fonts/manrope/500Medium';
 import { Manrope_600SemiBold } from '@expo-google-fonts/manrope/600SemiBold';
 import { Manrope_700Bold } from '@expo-google-fonts/manrope/700Bold';
 import { useFonts } from 'expo-font';
-import { DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import { DefaultTheme, router, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
@@ -56,10 +56,11 @@ function App() {
             route.name === '(tabs)' ? (
               <>{children}</>
             ) : (
+              // Si se entró por un enlace no hay pantalla anterior: volver lleva al inicio.
               <ScreenFrame
                 title={typeof options.headerTitle === 'string' ? options.headerTitle : options.title}
                 modal={options.presentation === 'modal'}
-                onBack={navigation.canGoBack() ? () => navigation.goBack() : undefined}>
+                onBack={() => (navigation.canGoBack() ? navigation.goBack() : router.replace('/'))}>
                 {children}
               </ScreenFrame>
             )
