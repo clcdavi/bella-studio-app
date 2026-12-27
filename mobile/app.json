@@ -8,19 +8,25 @@
     "scheme": "bellastudio",
     "userInterfaceStyle": "light",
     "ios": {
-      "icon": "./assets/expo.icon",
       "bundleIdentifier": "com.bellastudio.app",
-      "supportsTablet": true
+      "supportsTablet": false,
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#FFFFFF",
+        "backgroundColor": "#18181B",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.bellastudio.app"
+      "package": "com.bellastudio.app",
+      "blockedPermissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ]
     },
     "web": {
       "output": "single",
@@ -33,26 +39,38 @@
         {
           "backgroundColor": "#FFFFFF",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "imageWidth": 160
         }
       ],
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Bella Studio usa tu ubicación para mostrarte salones cerca tuyo."
+          "locationWhenInUsePermission": "Bella Studio usa tu ubicación para mostrarte salones cerca tuyo.",
+          "locationAlwaysAndWhenInUsePermission": "Bella Studio usa tu ubicación para mostrarte salones cerca tuyo.",
+          "locationAlwaysPermission": "Bella Studio usa tu ubicación para mostrarte salones cerca tuyo.",
+          "motionUsagePermission": "Bella Studio no usa tus datos de movimiento.",
+          "locationFullAccuracyPermission": false
         }
       ],
-      "expo-secure-store",
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": "Bella Studio no usa Face ID."
+        }
+      ],
       [
         "expo-image-picker",
         {
-          "photosPermission": "Bella Studio necesita acceso a tus fotos para cargar imágenes de tus servicios."
+          "photosPermission": "Bella Studio necesita acceso a tus fotos para cargar imágenes de tus servicios.",
+          "cameraPermission": "Bella Studio no usa la cámara.",
+          "microphonePermission": "Bella Studio no graba audio."
         }
       ],
       [
         "expo-notifications",
         {
-          "color": "#18181B"
+          "color": "#18181B",
+          "icon": "./assets/images/notification-icon.png"
         }
       ]
     ],
