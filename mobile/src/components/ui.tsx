@@ -5,7 +5,6 @@ import {
   type PressableProps,
   StyleSheet,
   Switch,
-  Text,
   TextInput,
   type TextInputProps,
   type TextProps,
@@ -13,6 +12,7 @@ import {
   type ViewProps,
 } from 'react-native';
 
+import { font, Text } from './text';
 import { colors, radius, space } from './theme';
 
 export function Title(props: TextProps) {
@@ -122,7 +122,7 @@ export function Badge({
 }) {
   const map = {
     neutral: [colors.primarySoft, colors.primaryDark],
-    accent: [colors.accent, '#FFFFFF'],
+    accent: [colors.blush, colors.text],
     success: [colors.successSoft, colors.success],
     warning: [colors.warningSoft, colors.warning],
     danger: [colors.dangerSoft, colors.danger],
@@ -164,7 +164,9 @@ export function EmptyState({
 }) {
   return (
     <View style={styles.center}>
-      <Ionicons name={icon} size={44} color={colors.primary} />
+      <View style={styles.emptyIcon}>
+        <Ionicons name={icon} size={34} color={colors.text} />
+      </View>
       <Subtitle style={{ marginTop: space.md, textAlign: 'center' }}>{title}</Subtitle>
       {text ? <Muted style={{ textAlign: 'center', marginTop: space.xs }}>{text}</Muted> : null}
     </View>
@@ -172,8 +174,8 @@ export function EmptyState({
 }
 
 export const styles = StyleSheet.create({
-  title: { fontSize: 28, fontWeight: '700', color: colors.text, letterSpacing: -0.5 },
-  subtitle: { fontSize: 18, fontWeight: '600', color: colors.text, letterSpacing: -0.2 },
+  title: { fontSize: 28, lineHeight: 34, fontWeight: '300', color: colors.text, letterSpacing: -0.9 },
+  subtitle: { fontSize: 20, lineHeight: 27, fontWeight: '400', color: colors.text, letterSpacing: -0.4 },
   body: { fontSize: 15, color: colors.text, lineHeight: 21 },
   muted: { fontSize: 13, color: colors.textMuted, lineHeight: 18 },
   card: {
@@ -185,8 +187,8 @@ export const styles = StyleSheet.create({
   },
   row: { flexDirection: 'row', alignItems: 'center' },
   button: {
-    minHeight: 48,
-    borderRadius: radius.md,
+    minHeight: 50,
+    borderRadius: radius.pill,
     paddingHorizontal: space.lg,
     alignItems: 'center',
     justifyContent: 'center',
@@ -195,14 +197,15 @@ export const styles = StyleSheet.create({
   btn_secondary: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   btn_ghost: { backgroundColor: 'transparent' },
   btn_danger: { backgroundColor: colors.dangerSoft },
-  buttonText: { fontSize: 16, fontWeight: '600' },
+  buttonText: { fontSize: 15, fontWeight: '600', textAlign: 'center', flexShrink: 1 },
   label: { fontSize: 13, fontWeight: '600', color: colors.textMuted, marginBottom: space.xs },
   input: {
-    minHeight: 48,
+    ...font('400'),
+    minHeight: 50,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.md,
-    paddingHorizontal: space.md,
+    paddingHorizontal: space.lg,
     fontSize: 16,
     color: colors.text,
     backgroundColor: colors.surface,
@@ -210,18 +213,16 @@ export const styles = StyleSheet.create({
   error: { color: colors.danger, fontSize: 12, marginTop: space.xs },
   chip: {
     paddingHorizontal: space.md,
-    minHeight: 40,
+    minHeight: 44,
     justifyContent: 'center',
     paddingVertical: space.sm,
     borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.primarySoft,
     alignItems: 'center',
     minWidth: 56,
   },
-  chipSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
-  chipText: { fontSize: 15, fontWeight: '600', color: colors.text },
+  chipSelected: { backgroundColor: colors.primary },
+  chipText: { fontSize: 14, fontWeight: '600', color: colors.text },
   chipSub: { fontSize: 12, color: colors.textMuted },
   badge: {
     borderRadius: radius.pill,
@@ -231,10 +232,18 @@ export const styles = StyleSheet.create({
   },
   badgeText: { fontSize: 12, fontWeight: '600' },
   menuIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: radius.sm,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyIcon: {
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    backgroundColor: colors.blush,
     alignItems: 'center',
     justifyContent: 'center',
   },

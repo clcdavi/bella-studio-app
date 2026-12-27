@@ -2,7 +2,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router/tabs';
 import type { ColorValue } from 'react-native';
 
-import { colors } from '@/components/theme';
+import { ScreenFrame } from '@/components/screen';
+import { TabBar } from '@/components/tab-bar';
 import { useAuth } from '@/lib/auth';
 
 type IconName = keyof typeof Ionicons.glyphMap;
@@ -19,22 +20,25 @@ export default function TabsLayout() {
   const isOwner = user?.role === 'owner' || user?.role === 'admin';
   return (
     <Tabs
-      screenOptions={{
-        tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.textMuted,
-        headerTitleStyle: { color: colors.text },
-      }}>
-      <Tabs.Screen
-        name="index"
-        options={{ title: 'Explorar', headerShown: false, tabBarIcon: icon('search') }}
-      />
-      <Tabs.Screen name="turnos" options={{ title: 'Mis turnos', tabBarIcon: icon('calendar') }} />
-      <Tabs.Screen name="tarjeta" options={{ title: 'Mi tarjeta', tabBarIcon: icon('gift') }} />
+      tabBar={(props) => <TabBar {...props} hidden={isOwner ? [] : ['mi-salon']} />}
+      screenOptions={{ headerShown: false }}
+      screenLayout={({ route, options, children }) => (
+        <ScreenFrame title={options.title} header={route.name !== 'index'}>
+          {children}
+        </ScreenFrame>
+      )}>
+      <Tabs.Screen name="index" options={{ title: 'Explorar', tabBarIcon: icon('compass-outline') }} />
+      <Tabs.Screen name="turnos" options={{ title: 'Mis turnos', tabBarIcon: icon('calendar-outline') }} />
+      <Tabs.Screen name="tarjeta" options={{ title: 'Mi tarjeta', tabBarIcon: icon('gift-outline') }} />
       <Tabs.Screen
         name="mi-salon"
-        options={{ title: 'Mi salón', tabBarIcon: icon('storefront'), href: isOwner ? undefined : null }}
+        options={{
+          title: 'Mi salón',
+          tabBarIcon: icon('storefront-outline'),
+          href: isOwner ? undefined : null,
+        }}
       />
-      <Tabs.Screen name="cuenta" options={{ title: 'Cuenta', tabBarIcon: icon('person-circle') }} />
+      <Tabs.Screen name="cuenta" options={{ title: 'Cuenta', tabBarIcon: icon('person-outline') }} />
     </Tabs>
   );
 }

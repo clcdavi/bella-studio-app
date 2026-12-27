@@ -1,11 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import { copper, LoyaltyCardView, useCardFont } from '@/components/loyalty-card';
 import { ScratchDisc } from '@/components/scratch-disc';
-import { colors, radius, space } from '@/components/theme';
+import { useTabBarSpace } from '@/components/tab-bar';
+import { Text } from '@/components/text';
+import { radius, space } from '@/components/theme';
 import { Body, Button, EmptyState, ErrorState, Loading, Muted, Subtitle } from '@/components/ui';
 import { get, post } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -16,6 +18,7 @@ import { useRequest } from '@/lib/use-request';
 
 export default function MyCards() {
   const { user, loading: authLoading } = useAuth();
+  const tabBarSpace = useTabBarSpace();
   const [scratching, setScratching] = useState(false);
   const { data, error, loading, reload, setData } = useRequest(
     () => (user ? get<LoyaltyCard[]>('/me/cards') : Promise.resolve([])),
@@ -30,9 +33,9 @@ export default function MyCards() {
   if (authLoading) return <Loading />;
   if (!user)
     return (
-      <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <View style={{ flex: 1 }}>
         <EmptyState icon="gift-outline" title="Tu tarjeta de premios" text="Ingresá para ver tus premios." />
-        <View style={{ padding: space.lg }}>
+        <View style={{ padding: space.lg, paddingBottom: tabBarSpace }}>
           <Button title="Ingresar" onPress={() => router.push('/login')} />
         </View>
       </View>
@@ -41,13 +44,13 @@ export default function MyCards() {
   if (!data) return <Loading />;
   if (!data.length)
     return (
-      <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <View style={{ flex: 1 }}>
         <EmptyState
           icon="gift-outline"
           title="Todavía no tenés tarjeta"
           text="Aparece al reservar en un salón con premios."
         />
-        <View style={{ padding: space.lg }}>
+        <View style={{ padding: space.lg, paddingBottom: tabBarSpace }}>
           <Button title="Explorar salones" onPress={() => router.push('/')} />
         </View>
       </View>
@@ -55,8 +58,7 @@ export default function MyCards() {
 
   return (
     <ScrollView
-      style={{ backgroundColor: colors.background }}
-      contentContainerStyle={s.page}
+      contentContainerStyle={[s.page, { paddingBottom: tabBarSpace }]}
       scrollEnabled={!scratching}
       refreshControl={<RefreshControl refreshing={false} onRefresh={reload} />}>
       {data.map((card) => (

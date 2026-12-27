@@ -3,6 +3,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { useCallback, useState } from 'react';
 import { Alert, FlatList, Platform, RefreshControl, View } from 'react-native';
 
+import { useTabBarSpace } from '@/components/tab-bar';
 import { colors, space } from '@/components/theme';
 import { Badge, Body, Button, Card, EmptyState, ErrorState, Loading, Muted, Subtitle } from '@/components/ui';
 import { get, post } from '@/lib/api';
@@ -23,6 +24,7 @@ function confirmAsync(title: string, msg: string): Promise<boolean> {
 
 export default function MyBookings() {
   const { user, loading: authLoading } = useAuth();
+  const tabBarSpace = useTabBarSpace();
   const [busy, setBusy] = useState<string | null>(null);
   const [paying, setPaying] = useState<string | null>(null);
   const { data, error, loading, reload } = useRequest(
@@ -38,13 +40,13 @@ export default function MyBookings() {
   if (authLoading) return <Loading />;
   if (!user)
     return (
-      <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <View style={{ flex: 1 }}>
         <EmptyState
           icon="calendar-outline"
           title="Tus turnos"
           text="Ingresá para ver y gestionar tus reservas."
         />
-        <View style={{ padding: space.lg }}>
+        <View style={{ padding: space.lg, paddingBottom: tabBarSpace }}>
           <Button title="Ingresar" onPress={() => router.push('/login')} />
         </View>
       </View>
@@ -83,8 +85,7 @@ export default function MyBookings() {
 
   return (
     <FlatList
-      style={{ backgroundColor: colors.background }}
-      contentContainerStyle={{ padding: space.lg, gap: space.md, flexGrow: 1 }}
+      contentContainerStyle={{ padding: space.lg, paddingBottom: tabBarSpace, gap: space.md, flexGrow: 1 }}
       data={data ?? []}
       keyExtractor={(b) => b.id}
       refreshControl={<RefreshControl refreshing={loading && !!data} onRefresh={reload} />}

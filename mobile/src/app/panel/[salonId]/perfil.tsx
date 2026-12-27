@@ -114,9 +114,7 @@ function ProfileForm({ salon }: { salon: OwnerSalon }) {
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Stack.Screen options={{ title: 'Perfil y contacto' }} />
-      <ScrollView
-        style={{ backgroundColor: colors.background }}
-        contentContainerStyle={{ padding: space.lg, paddingBottom: 48 }}>
+      <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: 48 }}>
         <Subtitle style={{ marginBottom: space.sm }}>Imágenes</Subtitle>
         <Pressable onPress={() => upload('cover_url')} style={s.cover}>
           {images.cover_url ? (

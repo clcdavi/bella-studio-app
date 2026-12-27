@@ -2,7 +2,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
 
-import { colors, space } from '@/components/theme';
+import { space } from '@/components/theme';
 import { Button, Chip, ErrorState, Field, Loading, Muted, SwitchRow } from '@/components/ui';
 import { del, get, post, put } from '@/lib/api';
 import { WEEKDAYS } from '@/lib/format';
@@ -109,9 +109,7 @@ function PromoForm({
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Stack.Screen options={{ title: promo ? 'Editar promo' : 'Nueva promo' }} />
-      <ScrollView
-        style={{ backgroundColor: colors.background }}
-        contentContainerStyle={{ padding: space.lg, paddingBottom: 48 }}>
+      <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: 48 }}>
         <Field
           label="Título"
           value={form.title}

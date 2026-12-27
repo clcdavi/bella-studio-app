@@ -2,9 +2,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFonts } from 'expo-font';
 import { Image } from 'expo-image';
 import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import type { LoyaltyCard } from '@/lib/types';
+
+import { Text } from './text';
 
 export const copper = {
   ink: '#5A2D22',

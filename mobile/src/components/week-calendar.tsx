@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
+import { Text } from './text';
 import { colors, radius, space } from './theme';
 
 export interface CalendarDay {
@@ -72,7 +73,7 @@ export function WeekCalendar({
               accessibilityRole="button"
               accessibilityState={{ selected: isSel, disabled: !available }}
               accessibilityLabel={`${p.d}, ${available ? `${day.free} horarios` : 'sin horarios'}`}
-              style={[s.day, isSel && s.daySel]}>
+              style={[s.day, !available && s.dayOff, isSel && s.daySel]}>
               <Text style={[s.wd, isSel && s.selText, !available && s.off]}>{WEEKDAYS[p.wd]}</Text>
               <Text style={[s.num, isSel && s.selText, !available && s.off]}>{p.d}</Text>
               <View style={[s.dot, { opacity: available ? 1 : 0 }, isSel && { backgroundColor: '#fff' }]} />
@@ -107,28 +108,29 @@ function Arrow({
 
 const s = StyleSheet.create({
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  month: { fontSize: 16, fontWeight: '700', color: colors.text, letterSpacing: -0.2 },
+  month: { fontSize: 15, fontWeight: '500', color: colors.text, letterSpacing: -0.2 },
   arrow: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    borderWidth: 1,
-    borderColor: colors.border,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  row: { flexDirection: 'row', gap: 6 },
+  row: { flexDirection: 'row', gap: 5 },
   day: {
     flex: 1,
     alignItems: 'center',
     paddingVertical: space.sm,
-    borderRadius: radius.md,
-    gap: 2,
+    borderRadius: radius.pill,
+    backgroundColor: colors.primarySoft,
+    gap: 1,
   },
+  dayOff: { backgroundColor: 'transparent' },
   daySel: { backgroundColor: colors.primary },
   wd: { fontSize: 12, color: colors.textMuted, fontWeight: '500' },
-  num: { fontSize: 17, color: colors.text, fontWeight: '700' },
+  num: { fontSize: 16, color: colors.text, fontWeight: '600' },
   selText: { color: '#fff' },
-  off: { color: colors.border },
+  off: { color: '#B9B7BE' },
   dot: { width: 5, height: 5, borderRadius: 3, backgroundColor: colors.accent },
 });

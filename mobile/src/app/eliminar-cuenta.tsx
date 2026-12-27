@@ -45,7 +45,7 @@ export default function DeleteAccount() {
   if (loading) return <Loading />;
   if (done)
     return (
-      <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <View style={{ flex: 1 }}>
         <EmptyState icon="checkmark-circle-outline" title="Cuenta eliminada" text="Borramos tus datos." />
         <View style={{ padding: space.lg }}>
           <Button title="Volver al inicio" onPress={() => router.dismissTo('/')} />
@@ -57,7 +57,6 @@ export default function DeleteAccount() {
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView
-        style={{ backgroundColor: colors.background }}
         contentContainerStyle={{ padding: space.lg, gap: space.lg }}
         keyboardShouldPersistTaps="handled">
         <Card style={{ gap: space.sm }}>

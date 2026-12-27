@@ -2,7 +2,7 @@ import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router
 import { useCallback } from 'react';
 import { FlatList, Pressable, View } from 'react-native';
 
-import { colors, space } from '@/components/theme';
+import { space } from '@/components/theme';
 import { Badge, Body, Button, Card, EmptyState, ErrorState, Loading, Muted } from '@/components/ui';
 import { get } from '@/lib/api';
 import { formatWeekdays } from '@/lib/format';
@@ -26,7 +26,7 @@ export default function Promos() {
   if (error && !data) return <ErrorState message={error} onRetry={reload} />;
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background }}>
+    <View style={{ flex: 1 }}>
       <Stack.Screen options={{ title: 'Promos' }} />
       <FlatList
         contentContainerStyle={{ padding: space.lg, gap: space.md, flexGrow: 1 }}
