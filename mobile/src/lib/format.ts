@@ -73,6 +73,15 @@ export function nextDays(count: number, timeZone = SALON_TZ): DayOption[] {
   return out;
 }
 
+export const WEEKDAYS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+
+/** [1, 3] → "Mar y Jue". Vacío = todos los días. */
+export function formatWeekdays(days: number[]): string {
+  if (!days.length || days.length === 7) return 'Todos los días';
+  const names = days.map((d) => WEEKDAYS[d]);
+  return names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} y ${names[names.length - 1]}`;
+}
+
 export const STATUS_LABEL: Record<string, string> = {
   pending_deposit: 'Falta seña',
   confirmed: 'Confirmado',

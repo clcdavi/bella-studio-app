@@ -1,6 +1,6 @@
 import uuid
 from datetime import date, datetime, time
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
@@ -9,6 +9,20 @@ from app.models import VISIBILITY_FIELDS, BookingStatus, UserRole
 
 class ORM(BaseModel):
     model_config = ConfigDict(from_attributes=True)
+
+
+MAX_PRICE_CENTS = 2_000_000_000  # entra en INTEGER
+
+
+def not_null(*fields: str):
+    """En un PATCH estos campos se pueden omitir, pero no mandar como null."""
+
+    def check(cls, v):
+        if v is None:
+            raise ValueError("No puede quedar vacío")
+        return v
+
+    return field_validator(*fields, mode="before")(classmethod(check))
 
 
 # ---------- Auth ----------
@@ -49,15 +63,15 @@ class UserOut(ORM):
 class SalonBase(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     description: str | None = None
-    logo_url: str | None = None
-    cover_url: str | None = None
-    phone: str | None = None
-    whatsapp: str | None = None
+    logo_url: str | None = Field(default=None, max_length=500)
+    cover_url: str | None = Field(default=None, max_length=500)
+    phone: str | None = Field(default=None, max_length=40)
+    whatsapp: str | None = Field(default=None, max_length=40)
     email: EmailStr | None = None
-    instagram: str | None = None
-    address: str | None = None
-    city: str | None = None
-    province: str | None = None
+    instagram: str | None = Field(default=None, max_length=80)
+    address: str | None = Field(default=None, max_length=255)
+    city: str | None = Field(default=None, max_length=80)
+    province: str | None = Field(default=None, max_length=80)
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
     default_deposit_percent: int = Field(default=0, ge=0, le=100)
@@ -71,15 +85,15 @@ class SalonCreate(SalonBase):
 class SalonUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=120)
     description: str | None = None
-    logo_url: str | None = None
-    cover_url: str | None = None
-    phone: str | None = None
-    whatsapp: str | None = None
+    logo_url: str | None = Field(default=None, max_length=500)
+    cover_url: str | None = Field(default=None, max_length=500)
+    phone: str | None = Field(default=None, max_length=40)
+    whatsapp: str | None = Field(default=None, max_length=40)
     email: EmailStr | None = None
-    instagram: str | None = None
-    address: str | None = None
-    city: str | None = None
-    province: str | None = None
+    instagram: str | None = Field(default=None, max_length=80)
+    address: str | None = Field(default=None, max_length=255)
+    city: str | None = Field(default=None, max_length=80)
+    province: str | None = Field(default=None, max_length=80)
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
     default_deposit_percent: int | None = Field(default=None, ge=0, le=100)
@@ -88,6 +102,10 @@ class SalonUpdate(BaseModel):
     loyalty_enabled: bool | None = None
     loyalty_prize: str | None = Field(default=None, max_length=120)
     loyalty_art_url: str | None = Field(default=None, max_length=500)
+
+    _no_null = not_null(
+        "name", "default_deposit_percent", "cancellation_hours", "is_published", "loyalty_enabled"
+    )
 
 
 class VisibilityIn(BaseModel):
@@ -120,10 +138,10 @@ class ServiceIn(BaseModel):
     description: str | None = None
     category: str | None = Field(default=None, max_length=60)
     duration_minutes: int = Field(gt=0, le=600)
-    price_cents: int = Field(ge=0)
+    price_cents: int = Field(ge=0, le=MAX_PRICE_CENTS)
     deposit_percent: int | None = Field(default=None, ge=0, le=100)
     is_active: bool = True
-    position: int = 0
+    position: int = Field(default=0, ge=0, le=10_000)
 
 
 class ServiceUpdate(BaseModel):
@@ -131,15 +149,17 @@ class ServiceUpdate(BaseModel):
     description: str | None = None
     category: str | None = Field(default=None, max_length=60)
     duration_minutes: int | None = Field(default=None, gt=0, le=600)
-    price_cents: int | None = Field(default=None, ge=0)
+    price_cents: int | None = Field(default=None, ge=0, le=MAX_PRICE_CENTS)
     deposit_percent: int | None = Field(default=None, ge=0, le=100)
     is_active: bool | None = None
-    position: int | None = None
+    position: int | None = Field(default=None, ge=0, le=10_000)
+
+    _no_null = not_null("name", "duration_minutes", "price_cents", "is_active", "position")
 
 
 class PhotoIn(BaseModel):
     url: str = Field(max_length=500)
-    position: int = 0
+    position: int = Field(default=0, ge=0, le=10_000)
 
 
 class PhotoOut(ORM):
@@ -170,7 +190,7 @@ class ScheduleBlock(BaseModel):
 
 class StaffIn(BaseModel):
     name: str = Field(min_length=2, max_length=120)
-    photo_url: str | None = None
+    photo_url: str | None = Field(default=None, max_length=500)
     is_active: bool = True
     service_ids: list[uuid.UUID] = []
     schedule: list[ScheduleBlock] = []
@@ -192,12 +212,21 @@ class StaffOwnerOut(ORM):
 class PromotionIn(BaseModel):
     title: str = Field(min_length=2, max_length=120)
     description: str | None = None
-    image_url: str | None = None
+    image_url: str | None = Field(default=None, max_length=500)
     service_id: uuid.UUID | None = None
     discount_percent: int | None = Field(default=None, ge=1, le=100)
     starts_on: date | None = None
     ends_on: date | None = None
+    # Días del turno en que vale (0=lunes … 6=domingo). Vacío = todos.
+    weekdays: list[Annotated[int, Field(ge=0, le=6)]] = []
+    # False = solo se anuncia, no descuenta.
+    auto_apply: bool = True
     is_active: bool = True
+
+    @field_validator("weekdays")
+    @classmethod
+    def _unique_days(cls, v: list[int]) -> list[int]:
+        return sorted(set(v))
 
 
 class PromotionOut(ORM, PromotionIn):
@@ -211,7 +240,8 @@ class PublicService(BaseModel):
     description: str | None
     category: str | None
     duration_minutes: int
-    price_cents: int | None  # None si el salón oculta precios
+    price_cents: int | None  # con promo aplicada; None si el salón oculta precios
+    list_price_cents: int | None = None  # precio sin promo, solo si hay descuento
     deposit_cents: int | None
     photos: list[str]
 
@@ -259,6 +289,10 @@ class Slot(BaseModel):
 class DayAvailability(BaseModel):
     date: date
     free_slots: int
+    # Precio de un turno de ese día, con promo. None si el salón oculta precios.
+    price_cents: int | None = None
+    list_price_cents: int | None = None
+    deposit_cents: int | None = None
 
 
 class BookingIn(BaseModel):
@@ -288,6 +322,8 @@ class BookingOut(ORM):
     deposit_cents: int
     hold_expires_at: datetime | None
     client_notes: str | None
+    # False = la seña se coordina con el salón (sin Mercado Pago vinculado).
+    deposit_online: bool = False
 
 
 class BookingDetailOut(BookingOut):
@@ -300,11 +336,19 @@ class BookingDetailOut(BookingOut):
     staff_name: str
     client_name: str | None = None
     client_phone: str | None = None
-    # Estado del último pago online de la seña (None = sin pago online).
+    # Estado del pago online de la seña (None = sin pago online).
     payment_status: str | None = None
 
     @classmethod
-    def from_booking(cls, b, include_client: bool = False) -> "BookingDetailOut":
+    def from_booking(
+        cls, b, include_client: bool = False, deposit_online: bool = False
+    ) -> "BookingDetailOut":
+        # Puede haber varios intentos: primero lo que requiere acción, después lo pago.
+        paid = {p.status.value for p in b.payments}
+        payment_status = next(
+            (s for s in ("refund_needed", "approved") if s in paid),
+            b.payments[-1].status.value if b.payments else None,
+        )
         return cls.model_validate(
             {
                 **BookingOut.model_validate(b).model_dump(),
@@ -315,7 +359,8 @@ class BookingDetailOut(BookingOut):
                 "staff_name": b.staff.name,
                 "client_name": b.client.full_name if include_client else None,
                 "client_phone": b.client.phone if include_client else None,
-                "payment_status": b.payments[-1].status.value if b.payments else None,
+                "payment_status": payment_status,
+                "deposit_online": deposit_online,
             }
         )
 

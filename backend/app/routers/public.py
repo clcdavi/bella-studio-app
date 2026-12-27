@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Query, status
-from sqlalchemy import or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import selectinload
 
 from app.deps import DB
@@ -13,9 +13,11 @@ from app.models import Salon, Service
 from app.schemas import DayAvailability, PublicSalon, PublicSalonSummary, Slot
 from app.services.availability import available_slots
 from app.services.geo import distance_km_expr
+from app.services.pricing import deposit_cents_for, price_cents_for
 from app.services.visibility import public_salon, visible
 
 router = APIRouter(prefix="/salons", tags=["público"])
+MAX_DAYS_AHEAD = 366
 
 
 async def load_public_salon(db: DB, slug: str) -> Salon:
@@ -31,6 +33,18 @@ async def load_public_salon(db: DB, slug: str) -> Salon:
     if salon is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Salón no encontrado")
     return salon
+
+
+def _public_coord(col):
+    """Con la dirección oculta usa coordenadas aproximadas (~1 km): si no, la distancia, el
+    orden o el radio de búsqueda permitirían deducir la ubicación exacta."""
+    hidden = Salon.visibility["address"].as_boolean().is_(False)
+    return case((hidden, func.round(col * 100) / 100), else_=col)
+
+
+def _check_date(day: date) -> None:
+    if abs((day - date.today()).days) > MAX_DAYS_AHEAD:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Fecha fuera de rango")
 
 
 @router.get("", response_model=list[PublicSalonSummary])
@@ -63,7 +77,9 @@ async def list_salons(
 
     near = lat is not None and lng is not None
     if near:
-        dist = distance_km_expr(Salon.latitude, Salon.longitude, lat, lng).label("distance_km")
+        dist = distance_km_expr(
+            _public_coord(Salon.latitude), _public_coord(Salon.longitude), lat, lng
+        ).label("distance_km")
         stmt = (
             stmt.add_columns(dist)
             .where(Salon.latitude.is_not(None), Salon.longitude.is_not(None))
@@ -110,6 +126,7 @@ async def get_slots(
     day: date = Query(alias="date"),
     staff_id: uuid.UUID | None = None,
 ) -> list[Slot]:
+    _check_date(day)
     salon = await load_public_salon(db, slug)
     service = next((s for s in salon.services if s.id == service_id and s.is_active), None)
     if service is None:
@@ -136,15 +153,29 @@ async def get_availability(
     days: int = Query(default=14, ge=1, le=31),
     staff_id: uuid.UUID | None = None,
 ) -> list[DayAvailability]:
-    """Cantidad de horarios libres por día, para marcar el calendario."""
+    """Horarios libres y precio por día (las promos pueden valer solo algunos)."""
+    if start:
+        _check_date(start)
     salon = await load_public_salon(db, slug)
     service = next((s for s in salon.services if s.id == service_id and s.is_active), None)
     if service is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Servicio no encontrado")
     first = start or datetime.now(ZoneInfo(salon.timezone)).date()
+    show_prices = visible(salon, "prices")
     out = []
     for i in range(days):
         day = first + timedelta(days=i)
         slots = await available_slots(db, salon, service, day, staff_id)
-        out.append(DayAvailability(date=day, free_slots=len({s[1] for s in slots})))
+        price = price_cents_for(service, salon.promotions, day)
+        out.append(
+            DayAvailability(
+                date=day,
+                free_slots=len({s[1] for s in slots}),
+                price_cents=price if show_prices else None,
+                list_price_cents=(
+                    service.price_cents if show_prices and price < service.price_cents else None
+                ),
+                deposit_cents=deposit_cents_for(salon, service, price) if show_prices else None,
+            )
+        )
     return out

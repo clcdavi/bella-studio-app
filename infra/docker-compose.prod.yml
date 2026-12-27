@@ -48,7 +48,8 @@ services:
       interval: 30s
       retries: 3
     networks: [internal]
-    mem_limit: 512m
+    # Abrir una foto grande usa hasta ~420 MB por proceso (2 procesos).
+    mem_limit: 1g
 
   worker:
     image: ${API_IMAGE:-ghcr.io/clcdavi/bella-studio-api:latest}
@@ -75,14 +76,21 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
+      PGHOST: db
+      PGUSER: bella
+      PGDATABASE: bella
       PGPASSWORD: ${POSTGRES_PASSWORD}
-    # Dump diario comprimido; conserva 14 días.
-    entrypoint: >
-      sh -c 'while true; do
-        pg_dump -h db -U bella bella | gzip > /backups/bella-$$(date +%F).sql.gz &&
-        find /backups -name "bella-*.sql.gz" -mtime +14 -delete;
-        sleep 86400; done'
-    volumes: [./backups:/backups]
+    # Base (14 días) y fotos (3 días). `docker compose ps` lo marca unhealthy si se atrasa.
+    entrypoint: ["sh", "/backup.sh"]
+    volumes:
+      - ./backups:/backups
+      - ./backup.sh:/backup.sh:ro
+      - media:/media:ro
+    healthcheck:
+      test: ["CMD-SHELL", "test -n \"$$(find /backups/.last-success -mmin -1560)\""]
+      interval: 5m
+      start_period: 10m
+      retries: 1
     depends_on:
       db: {condition: service_healthy}
     networks: [internal]

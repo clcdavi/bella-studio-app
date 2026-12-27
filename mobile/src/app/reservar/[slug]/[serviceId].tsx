@@ -19,7 +19,7 @@ import {
 import { get, post } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { formatDateLong, formatDuration, formatMoney, formatTime } from '@/lib/format';
-import type { Booking, PublicSalon, Slot } from '@/lib/types';
+import type { Booking, DayAvailability, PublicSalon, Slot } from '@/lib/types';
 import { useRequest } from '@/lib/use-request';
 
 const DAYS_AHEAD = 28;
@@ -51,7 +51,7 @@ export default function BookScreen() {
 
   const availReq = useRequest(
     () =>
-      get<{ date: string; free_slots: number }[]>(`/salons/${slug}/services/${serviceId}/availability`, {
+      get<DayAvailability[]>(`/salons/${slug}/services/${serviceId}/availability`, {
         days: DAYS_AHEAD,
         staff_id: staffId ?? undefined,
       }),
@@ -63,6 +63,9 @@ export default function BookScreen() {
     (picked && days.find((d) => d.iso === picked && d.free > 0)?.iso) ??
     days.find((d) => d.free > 0)?.iso ??
     null;
+
+  // El precio puede cambiar según el día por las promos.
+  const price = availReq.data?.find((d) => d.date === day) ?? service;
 
   const slotsReq = useRequest(
     () =>
@@ -105,9 +108,15 @@ export default function BookScreen() {
       });
       const when = `${formatDateLong(booking.starts_at, salon!.timezone)} a las ${formatTime(booking.starts_at, salon!.timezone)}`;
       if (booking.status === 'pending_deposit') {
+        const deposit = formatMoney(booking.deposit_cents);
+        const until = booking.hold_expires_at
+          ? ` antes del ${formatDateLong(booking.hold_expires_at, salon!.timezone).toLowerCase()} a las ${formatTime(booking.hold_expires_at, salon!.timezone)}`
+          : '';
         notify(
           'Turno reservado',
-          `${when}.\nPagá la seña de ${formatMoney(booking.deposit_cents)} desde Mis turnos en los próximos 30 minutos para confirmarlo.`,
+          booking.deposit_online
+            ? `${when}.\nPagá la seña de ${deposit} desde Mis turnos${until} para confirmarlo.`
+            : `${when}.\nCoordiná la seña de ${deposit} con el salón${until} para confirmarlo.`,
         );
       } else {
         notify('¡Turno confirmado!', when);
@@ -130,8 +139,9 @@ export default function BookScreen() {
           <Muted>{salon.name}</Muted>
           <Subtitle>{service.name}</Subtitle>
           <Muted>
-            {formatDuration(service.duration_minutes)} · {formatMoney(service.price_cents)}
-            {service.deposit_cents ? ` · Seña ${formatMoney(service.deposit_cents)}` : ''}
+            {formatDuration(service.duration_minutes)} · {formatMoney(price?.price_cents)}
+            {price?.list_price_cents ? ` (antes ${formatMoney(price.list_price_cents)})` : ''}
+            {price?.deposit_cents ? ` · Seña ${formatMoney(price.deposit_cents)}` : ''}
           </Muted>
         </Card>
 

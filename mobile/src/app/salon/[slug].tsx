@@ -6,7 +6,7 @@ import { Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { colors, radius, space } from '@/components/theme';
 import { Badge, Body, Button, Card, ErrorState, Loading, Muted, Subtitle, Title } from '@/components/ui';
 import { get } from '@/lib/api';
-import { formatDuration, formatMoney, whatsappUrl } from '@/lib/format';
+import { formatDuration, formatMoney, formatWeekdays, whatsappUrl } from '@/lib/format';
 import type { PublicSalon, PublicService } from '@/lib/types';
 import { useRequest } from '@/lib/use-request';
 
@@ -92,6 +92,7 @@ export default function SalonScreen() {
                   <Body style={{ fontWeight: '700', flex: 1 }}>{p.title}</Body>
                   {p.discount_percent ? <Badge label={`-${p.discount_percent}%`} tone="accent" /> : null}
                 </View>
+                {p.weekdays.length ? <Muted>{formatWeekdays(p.weekdays)}</Muted> : null}
                 {p.description ? <Muted style={{ marginTop: space.xs }}>{p.description}</Muted> : null}
               </Card>
             ))}
@@ -137,7 +138,12 @@ function ServiceCard({ svc, slug }: { svc: PublicService; slug: string }) {
           </Muted>
           {svc.description ? <Muted>{svc.description}</Muted> : null}
         </View>
-        <Body style={{ fontWeight: '700' }}>{formatMoney(svc.price_cents)}</Body>
+        <View style={{ alignItems: 'flex-end' }}>
+          {svc.list_price_cents ? (
+            <Muted style={{ textDecorationLine: 'line-through' }}>{formatMoney(svc.list_price_cents)}</Muted>
+          ) : null}
+          <Body style={{ fontWeight: '700' }}>{formatMoney(svc.price_cents)}</Body>
+        </View>
       </View>
       <Button
         title="Reservar"

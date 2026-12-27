@@ -1,11 +1,14 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 
-import { get, post, setAuthToken, setUnauthorizedHandler } from './api';
-import { registerForPush } from './push';
+import { ApiError, get, markAuthReady, post, setAuthToken, setUnauthorizedHandler } from './api';
+import { registerForPush, unregisterPush } from './push';
 import { getItem, setItem } from './storage';
 import type { Role, User } from './types';
 
 const TOKEN_KEY = 'bella.token';
+const USER_KEY = 'bella.user';
+const LOGOUT_WAIT_MS = 3000;
 
 interface AuthState {
   user: User | null;
@@ -27,29 +30,90 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const applyToken = useCallback(async (token: string | null) => {
-    setAuthToken(token);
-    await setItem(TOKEN_KEY, token);
-    setUser(token ? await get<User>('/auth/me') : null);
-    if (token) void registerForPush();
+  // Hay sesión guardada, pero todavía no se pudo confirmar con el servidor.
+  const unverified = useRef(false);
+  // Cambia al cerrar sesión: descarta respuestas que lleguen tarde.
+  const session = useRef(0);
+
+  const clearSession = useCallback(async () => {
+    session.current += 1;
+    unverified.current = false;
+    setAuthToken(null);
+    setUser(null);
+    await setItem(TOKEN_KEY, null);
+    await setItem(USER_KEY, null);
   }, []);
 
-  const logout = useCallback(() => applyToken(null), [applyToken]);
+  /** Trae el usuario de la sesión activa. Solo un 401 la cierra; sin conexión se conserva. */
+  const verify = useCallback(async () => {
+    const current = session.current;
+    try {
+      const me = await get<User>('/auth/me');
+      if (session.current !== current) return;
+      unverified.current = false;
+      setUser(me);
+      await setItem(USER_KEY, JSON.stringify(me));
+      void registerForPush();
+    } catch (e) {
+      if (session.current !== current) return;
+      if (e instanceof ApiError && e.status === 401) await clearSession();
+      else unverified.current = true;
+    }
+  }, [clearSession]);
+
+  const startSession = useCallback(
+    async (token: string) => {
+      setAuthToken(token);
+      try {
+        const me = await get<User>('/auth/me');
+        await setItem(TOKEN_KEY, token);
+        await setItem(USER_KEY, JSON.stringify(me));
+        unverified.current = false;
+        setUser(me);
+      } catch (e) {
+        await clearSession();
+        throw e;
+      }
+      void registerForPush();
+    },
+    [clearSession],
+  );
+
+  const logout = useCallback(async () => {
+    // Con límite de tiempo: sin conexión, cerrar sesión igual tiene que funcionar.
+    await Promise.race([unregisterPush(), new Promise((r) => setTimeout(r, LOGOUT_WAIT_MS))]);
+    await clearSession();
+  }, [clearSession]);
 
   useEffect(() => {
-    setUnauthorizedHandler(() => void logout());
+    setUnauthorizedHandler(() => void clearSession());
     (async () => {
       try {
         const token = await getItem(TOKEN_KEY);
-        if (token) await applyToken(token);
+        setAuthToken(token);
+        markAuthReady();
+        if (!token) return;
+        const saved = await getItem(USER_KEY);
+        if (saved) {
+          setUser(JSON.parse(saved) as User);
+          setLoading(false); // abre enseguida; la verificación sigue de fondo
+        }
+        await verify();
       } catch {
-        await applyToken(null).catch(() => undefined);
+        await clearSession().catch(() => undefined); // almacenamiento ilegible
       } finally {
+        markAuthReady();
         setLoading(false);
       }
     })();
-    return () => setUnauthorizedHandler(null);
-  }, [applyToken, logout]);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && unverified.current) void verify();
+    });
+    return () => {
+      sub.remove();
+      setUnauthorizedHandler(null);
+    };
+  }, [clearSession, verify]);
 
   const value = useMemo<AuthState>(
     () => ({
@@ -61,14 +125,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           email,
           password,
         });
-        await applyToken(access_token);
+        await startSession(access_token);
       },
       register: async (data) => {
         const { access_token } = await post<{ access_token: string }>('/auth/register', data);
-        await applyToken(access_token);
+        await startSession(access_token);
       },
     }),
-    [user, loading, logout, applyToken],
+    [user, loading, logout, startSession],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

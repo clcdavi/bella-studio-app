@@ -4,7 +4,7 @@ from datetime import date
 
 from app.models import DEFAULT_VISIBILITY, Salon
 from app.schemas import PromotionOut, PublicSalon, PublicService, PublicStaff
-from app.services.pricing import deposit_cents_for
+from app.services.pricing import deposit_cents_for, is_current, price_cents_for
 
 
 def visible(salon: Salon, field: str) -> bool:
@@ -13,6 +13,10 @@ def visible(salon: Salon, field: str) -> bool:
 
 def public_salon(salon: Salon, today: date) -> PublicSalon:
     show_prices = visible(salon, "prices")
+    # En la lista solo se descuentan las promos de todos los días; las demás dependen de la
+    # fecha del turno y se ven al elegirla.
+    everyday = [p for p in salon.promotions if not p.weekdays]
+    prices = {s.id: price_cents_for(s, everyday, today) for s in salon.services}
     services = [
         PublicService(
             id=s.id,
@@ -20,8 +24,11 @@ def public_salon(salon: Salon, today: date) -> PublicSalon:
             description=s.description,
             category=s.category,
             duration_minutes=s.duration_minutes,
-            price_cents=s.price_cents if show_prices else None,
-            deposit_cents=deposit_cents_for(salon, s) if show_prices else None,
+            price_cents=prices[s.id] if show_prices else None,
+            list_price_cents=(
+                s.price_cents if show_prices and prices[s.id] < s.price_cents else None
+            ),
+            deposit_cents=deposit_cents_for(salon, s, prices[s.id]) if show_prices else None,
             photos=[p.url for p in s.photos],
         )
         for s in salon.services
@@ -36,13 +43,7 @@ def public_salon(salon: Salon, today: date) -> PublicSalon:
         if visible(salon, "staff")
         else []
     )
-    promos = [
-        PromotionOut.model_validate(p)
-        for p in salon.promotions
-        if p.is_active
-        and (p.starts_on is None or p.starts_on <= today)
-        and (p.ends_on is None or p.ends_on >= today)
-    ]
+    promos = [PromotionOut.model_validate(p) for p in salon.promotions if is_current(p, today)]
     show_address = visible(salon, "address")
     return PublicSalon(
         id=salon.id,

@@ -201,5 +201,5 @@ async def test_availability_by_day(client, salon):
     assert r.status_code == 200, r.text
     data = r.json()
     assert len(data) == 7
-    assert data[0] == {"date": day.isoformat(), "free_slots": 13}
+    assert (data[0]["date"], data[0]["free_slots"]) == (day.isoformat(), 13)
     assert all(d["free_slots"] == 0 for d in data[1:])

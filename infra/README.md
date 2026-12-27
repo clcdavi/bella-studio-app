@@ -8,10 +8,10 @@ Stack propio, aislado de Gestión: red `bella_marketplace`, base y volúmenes pr
 | `api` | FastAPI (migra al arrancar) |
 | `worker` | Libera reservas vencidas y manda recordatorios (cada 60 s) |
 | `web` | Versión web de la app (nginx) |
-| `backup` | `pg_dump` diario en `infra/backups/`, 14 días |
+| `backup` | Diario en `infra/backups/`: base (14 días) y fotos (3 días). Si falla, reintenta y queda `unhealthy` |
 | `cloudflared` | Túnel: expone `api` y `web` sin abrir puertos |
 
-Consumo estimado: ~1 GB de RAM.
+Consumo estimado: ~1 GB de RAM (picos de ~1,5 GB al subir fotos).
 
 ## Primera vez
 
@@ -44,4 +44,9 @@ docker compose -f docker-compose.prod.yml pull && docker compose -f docker-compo
 
 ```bash
 gunzip -c backups/bella-AAAA-MM-DD.sql.gz | docker compose -f docker-compose.prod.yml exec -T db psql -U bella bella
+docker compose -f docker-compose.prod.yml exec -T -u root api tar -xzf - -C /app/media < backups/media-AAAA-MM-DD.tar.gz
 ```
+
+Los backups quedan en el mismo VPS: si se pierde el servidor, se pierden. Copiar `backups/` a otro lugar.
+
+Backup manual: `docker compose -f docker-compose.prod.yml exec backup sh /backup.sh once`

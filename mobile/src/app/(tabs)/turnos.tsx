@@ -123,16 +123,19 @@ export default function MyBookings() {
               <Muted style={{ color: colors.warning }}>
                 Seña pendiente: {formatMoney(b.deposit_cents)}
                 {b.hold_expires_at
-                  ? ` · reservado hasta las ${formatTime(b.hold_expires_at, b.salon_timezone)}`
+                  ? ` · reservado hasta el ${formatDateLong(b.hold_expires_at, b.salon_timezone).toLowerCase()}, ${formatTime(b.hold_expires_at, b.salon_timezone)} h`
                   : ''}
               </Muted>
             ) : null}
             {b.payment_status === 'refund_needed' ? (
               <Muted style={{ color: colors.danger }}>
-                El pago llegó tarde y el horario ya no estaba libre. El salón te devuelve la seña.
+                Pagaste la seña y el turno quedó cancelado. El salón te la tiene que devolver.
               </Muted>
             ) : null}
-            {b.status === 'pending_deposit' ? (
+            {b.status === 'pending_deposit' && !b.deposit_online ? (
+              <Muted>Coordinala con el salón: los datos de contacto están en su perfil.</Muted>
+            ) : null}
+            {b.status === 'pending_deposit' && b.deposit_online ? (
               <Button
                 title={`Pagar seña ${formatMoney(b.deposit_cents)}`}
                 icon="card-outline"

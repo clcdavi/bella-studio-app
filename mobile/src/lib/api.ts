@@ -3,6 +3,15 @@ const BASE_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8000').re
 let authToken: string | null = null;
 let onUnauthorized: (() => void) | null = null;
 
+// Al abrir la app en una pantalla interna, los pedidos esperan a que se lea la sesión guardada.
+let markReady: () => void = () => undefined;
+const authReady = new Promise<void>((resolve) => {
+  markReady = resolve;
+});
+export function markAuthReady() {
+  markReady();
+}
+
 export function setAuthToken(token: string | null) {
   authToken = token;
 }
@@ -45,8 +54,10 @@ export async function api<T>(
   path: string,
   opts: { body?: unknown; query?: Query; form?: FormData } = {},
 ): Promise<T> {
+  await authReady;
+  const sentToken = authToken;
   const headers: Record<string, string> = { Accept: 'application/json' };
-  if (authToken) headers.Authorization = `Bearer ${authToken}`;
+  if (sentToken) headers.Authorization = `Bearer ${sentToken}`;
   let body: BodyInit | undefined;
   if (opts.form) body = opts.form;
   else if (opts.body !== undefined) {
@@ -63,7 +74,8 @@ export async function api<T>(
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => null);
   if (!res.ok) {
-    if (res.status === 401 && authToken) onUnauthorized?.();
+    // Solo si falló la sesión actual, no una anterior.
+    if (res.status === 401 && sentToken && sentToken === authToken) onUnauthorized?.();
     throw new ApiError(res.status, errorMessage(data, res.status));
   }
   return data as T;

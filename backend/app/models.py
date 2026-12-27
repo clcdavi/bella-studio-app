@@ -24,7 +24,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID, ExcludeConstraint
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID, ExcludeConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -252,6 +252,12 @@ class Promotion(Timestamped, Base):
     discount_percent: Mapped[int | None] = mapped_column(SmallInteger)
     starts_on: Mapped[date | None] = mapped_column(Date)
     ends_on: Mapped[date | None] = mapped_column(Date)
+    # Días del turno en que vale (0=lunes … 6=domingo). Vacío = todos.
+    weekdays: Mapped[list[int]] = mapped_column(
+        ARRAY(SmallInteger), default=list, server_default=text("'{}'")
+    )
+    # False = solo se anuncia; el salón aplica el descuento a mano.
+    auto_apply: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
     salon: Mapped[Salon] = relationship(back_populates="promotions")
@@ -335,7 +341,7 @@ class PaymentStatus(enum.StrEnum):
     rejected = "rejected"
     cancelled = "cancelled"
     refunded = "refunded"
-    # Pago aprobado pero el turno ya no estaba disponible: el salón debe devolverlo.
+    # Pago aprobado de un turno cancelado o ya no disponible: el salón debe devolverlo.
     refund_needed = "refund_needed"
 
 
@@ -356,6 +362,16 @@ class Payment(Timestamped, Base):
     raw: Mapped[dict | None] = mapped_column(JSONB)
 
     booking: Mapped[Booking] = relationship(back_populates="payments")
+
+
+class RateLimit(Base):
+    """Contador de intentos por ventana. En la base para que valga entre procesos."""
+
+    __tablename__ = "rate_limits"
+
+    key: Mapped[str] = mapped_column(String(128), primary_key=True)
+    count: Mapped[int] = mapped_column(Integer)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
 
 
 class PushToken(Timestamped, Base):

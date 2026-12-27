@@ -2,19 +2,21 @@
 
 import uuid
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, status
-from sqlalchemy import select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
 from app.config import get_settings
 from app.deps import DB, CurrentUser
-from app.models import Booking, BookingStatus, Salon, Service, Staff
+from app.models import Booking, BookingStatus, MercadoPagoAccount, Promotion, Salon, Service, Staff
 from app.schemas import BookingDetailOut, BookingIn, BookingOut
+from app.services import bookings as booking_rules
 from app.services import gestion, notifications
-from app.services.availability import eligible_staff, fits_schedule
-from app.services.pricing import deposit_cents_for
+from app.services.availability import active_booking_clause, eligible_staff, fits_schedule
+from app.services.pricing import deposit_cents_for, price_cents_for
 
 router = APIRouter(tags=["turnos"])
 
@@ -36,12 +38,46 @@ async def release_expired_holds(db: DB, now: datetime) -> None:
     await gestion.enqueue_many(db, [(r.id, r.salon_id) for r in res])
 
 
+async def salons_with_online_deposit(db: DB, salon_ids: set[uuid.UUID]) -> set[uuid.UUID]:
+    if not get_settings().mp_enabled or not salon_ids:
+        return set()
+    return set(
+        await db.scalars(
+            select(MercadoPagoAccount.salon_id).where(MercadoPagoAccount.salon_id.in_(salon_ids))
+        )
+    )
+
+
+async def check_client_limits(db: DB, client_id: uuid.UUID, now: datetime, deposit: int) -> None:
+    """Evita que una clienta acapare horarios. El lock serializa sus reservas simultáneas."""
+    s = get_settings()
+    key = func.hashtextextended(f"bookings:{client_id}", 0)
+    await db.execute(select(func.pg_advisory_xact_lock(key)))
+    pending = Booking.status == BookingStatus.pending_deposit
+    active, waiting = (
+        await db.execute(
+            select(func.count(), func.count().filter(pending)).where(
+                Booking.client_id == client_id, Booking.ends_at > now, active_booking_clause(now)
+            )
+        )
+    ).one()
+    if deposit and waiting >= s.max_pending_deposits:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Tenés señas pendientes. Pagalas o cancelá un turno para reservar otro.",
+        )
+    if active >= s.max_active_bookings:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, f"Podés tener hasta {s.max_active_bookings} turnos activos"
+        )
+
+
 @router.post(
     "/salons/{slug}/bookings", response_model=BookingOut, status_code=status.HTTP_201_CREATED
 )
 async def create_booking(
     slug: str, data: BookingIn, user: CurrentUser, db: DB, background: BackgroundTasks
-) -> Booking:
+) -> BookingOut:
     now = datetime.now(UTC)
     salon = await db.scalar(select(Salon).where(Salon.slug == slug, Salon.is_published.is_(True)))
     if salon is None:
@@ -68,9 +104,30 @@ async def create_booking(
     if not candidates:
         raise HTTPException(status.HTTP_409_CONFLICT, "Horario fuera de agenda")
 
+    promotions = await db.scalars(
+        select(Promotion).where(
+            Promotion.salon_id == salon.id,
+            or_(Promotion.service_id.is_(None), Promotion.service_id == service.id),
+        )
+    )
+    price = price_cents_for(
+        service, promotions, starts_at.astimezone(ZoneInfo(salon.timezone)).date()
+    )
+    deposit = deposit_cents_for(salon, service, price)
+    if user.id != salon.owner_id:  # la dueña puede cargar turnos de sus clientas
+        await check_client_limits(db, user.id, now, deposit)
     await release_expired_holds(db, now)
-    deposit = deposit_cents_for(salon, service)
-    hold_minutes = get_settings().deposit_hold_minutes
+    online = bool(deposit) and bool(await salons_with_online_deposit(db, {salon.id}))
+    hold_expires_at = None
+    if deposit:
+        s = get_settings()
+        hold = (
+            timedelta(minutes=s.deposit_hold_minutes)
+            if online
+            else timedelta(hours=s.manual_deposit_hold_hours)
+        )
+        # A mano nunca más allá del turno; online se respeta siempre el tiempo para pagar.
+        hold_expires_at = now + hold if online else min(now + hold, starts_at)
 
     for member in candidates:
         # Serializa reservas y bloqueos de Gestión de la misma profesional.
@@ -85,9 +142,9 @@ async def create_booking(
             starts_at=starts_at,
             ends_at=ends_at,
             status=BookingStatus.pending_deposit if deposit else BookingStatus.confirmed,
-            price_cents=service.price_cents,
+            price_cents=price,
             deposit_cents=deposit,
-            hold_expires_at=now + timedelta(minutes=hold_minutes) if deposit else None,
+            hold_expires_at=hold_expires_at,
             client_notes=data.client_notes,
         )
         try:
@@ -103,7 +160,9 @@ async def create_booking(
         await gestion.enqueue(db, booking, "booking.created")
         await db.commit()
         background.add_task(notifications.booking_created, booking.id)
-        return booking
+        out = BookingOut.model_validate(booking)
+        out.deposit_online = online
+        return out
 
     await db.rollback()
     raise HTTPException(status.HTTP_409_CONFLICT, "Horario no disponible")
@@ -125,7 +184,9 @@ async def my_bookings(user: CurrentUser, db: DB, upcoming: bool = True) -> list[
         stmt = stmt.where(Booking.ends_at >= datetime.now(UTC)).order_by(Booking.starts_at)
     else:
         stmt = stmt.order_by(Booking.starts_at.desc())
-    return [BookingDetailOut.from_booking(b) for b in await db.scalars(stmt.limit(100))]
+    rows = list(await db.scalars(stmt.limit(100)))
+    online = await salons_with_online_deposit(db, {b.salon_id for b in rows})
+    return [BookingDetailOut.from_booking(b, deposit_online=b.salon_id in online) for b in rows]
 
 
 @router.post("/me/bookings/{booking_id}/cancel", response_model=BookingOut)
@@ -149,9 +210,10 @@ async def cancel_my_booking(
             status.HTTP_409_CONFLICT,
             f"Solo se puede cancelar con {booking.salon.cancellation_hours} h de anticipación",
         )
-    booking.status = BookingStatus.cancelled
-    booking.cancelled_at = now
+    refund = await booking_rules.cancel(db, booking)
     await gestion.enqueue(db, booking)
     await db.commit()
     background.add_task(notifications.booking_cancelled, booking.id, True)
+    if refund:
+        background.add_task(notifications.refund_needed, booking.id)
     return booking

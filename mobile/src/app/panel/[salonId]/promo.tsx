@@ -5,6 +5,7 @@ import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
 import { colors, space } from '@/components/theme';
 import { Button, Chip, ErrorState, Field, Loading, Muted, SwitchRow } from '@/components/ui';
 import { del, get, post, put } from '@/lib/api';
+import { WEEKDAYS } from '@/lib/format';
 import { confirmAsync, errMsg, notify } from '@/lib/notify';
 import type { OwnerService, Promotion } from '@/lib/types';
 import { useRequest } from '@/lib/use-request';
@@ -58,6 +59,8 @@ function PromoForm({
     ends: showDate(promo?.ends_on ?? null),
   });
   const [serviceId, setServiceId] = useState<string | null>(promo?.service_id ?? null);
+  const [weekdays, setWeekdays] = useState<number[]>(promo?.weekdays ?? []);
+  const [autoApply, setAutoApply] = useState(promo?.auto_apply ?? true);
   const [active, setActive] = useState(promo?.is_active ?? true);
   const [saving, setSaving] = useState(false);
   const set = (k: keyof typeof form) => (v: string) => setForm((f) => ({ ...f, [k]: v }));
@@ -78,6 +81,8 @@ function PromoForm({
       service_id: serviceId,
       starts_on,
       ends_on,
+      weekdays,
+      auto_apply: autoApply,
       is_active: active,
     };
     try {
@@ -111,7 +116,7 @@ function PromoForm({
           label="Título"
           value={form.title}
           onChangeText={set('title')}
-          placeholder="Ej: Martes 20% off en semi"
+          placeholder="Ej: 20% off en semi"
         />
         <Field
           label="Descuento % (opcional)"
@@ -146,6 +151,27 @@ function PromoForm({
             <Field label="Hasta" value={form.ends} onChangeText={set('ends')} placeholder="DD/MM/AAAA" />
           </View>
         </View>
+        <Muted style={{ fontWeight: '600', marginBottom: space.xs }}>Días del turno (ninguno = todos)</Muted>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginBottom: space.md }}>
+          {WEEKDAYS.map((label, d) => (
+            <Chip
+              key={label}
+              label={label}
+              selected={weekdays.includes(d)}
+              onPress={() =>
+                setWeekdays((w) => (w.includes(d) ? w.filter((x) => x !== d) : [...w, d].sort()))
+              }
+            />
+          ))}
+        </View>
+        {form.discount ? (
+          <SwitchRow
+            label="Descontar automáticamente"
+            hint="En turnos de esas fechas y días. Apagado: solo se anuncia."
+            value={autoApply}
+            onChange={setAutoApply}
+          />
+        ) : null}
         <SwitchRow label="Activa" value={active} onChange={setActive} />
         <Button
           title="Guardar"

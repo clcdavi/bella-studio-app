@@ -52,6 +52,7 @@ export default function Agenda() {
     try {
       const updated = await patch<BookingDetail>(`/owner/salons/${salonId}/bookings/${b.id}`, { status });
       setData((data ?? []).map((x) => (x.id === b.id ? { ...x, ...updated } : x)));
+      if (status === 'cancelled') reload(); // trae si hay que devolver la seña
     } catch (e) {
       notify('No se pudo actualizar', errMsg(e));
     } finally {
@@ -112,7 +113,7 @@ export default function Agenda() {
               ) : null}
               {b.payment_status === 'refund_needed' ? (
                 <Muted style={{ color: colors.danger }}>
-                  Pago tardío: el horario ya estaba tomado. Devolvé la seña desde Mercado Pago.
+                  Turno cancelado con seña paga. Devolvela desde Mercado Pago.
                 </Muted>
               ) : null}
               {b.client_notes ? <Muted>“{b.client_notes}”</Muted> : null}

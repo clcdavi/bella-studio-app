@@ -45,6 +45,7 @@ from app.models import (
 from app.routers.loyalty import list_pending, mark_delivered
 from app.routers.owner import ALLOWED_TRANSITIONS
 from app.schemas import OwnerRewardOut
+from app.services import bookings as booking_rules
 from app.services import gestion, loyalty, notifications
 from app.services.availability import active_booking_clause
 from app.services.media import InvalidImage, save_image
@@ -456,15 +457,16 @@ async def set_status_from_gestion(
             status.HTTP_409_CONFLICT,
             f"No se puede pasar de {booking.status.value} a {data.status.value}",
         )
+    refund = data.status == BookingStatus.cancelled and await booking_rules.cancel(db, booking)
     booking.status = data.status
-    if data.status == BookingStatus.cancelled:
-        booking.cancelled_at = datetime.now(UTC)
     granted = data.status == BookingStatus.completed and await loyalty.grant_booking(db, booking)
     await db.commit()
     if granted:
         background.add_task(notifications.scratch_ready, booking.id)
     if data.status == BookingStatus.cancelled:
         background.add_task(notifications.booking_cancelled, booking.id, False)
+    if refund:
+        background.add_task(notifications.refund_needed, booking.id)
     return {"id": str(booking.id), "status": booking.status.value}
 
 
@@ -538,8 +540,9 @@ async def upload_card_art(
 ) -> CardSettingsOut:
     """Fondo propio de la tarjeta (17:11, con el logo en la mitad de arriba)."""
     salon = await db.get(Salon, integration.salon_id)
+    data = await file.read(get_settings().max_upload_mb * 1024 * 1024 + 1)
     try:
-        url = await run_in_threadpool(save_image, await file.read(), str(salon.id))
+        url = await run_in_threadpool(save_image, data, str(salon.id))
     except InvalidImage as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
     salon.loyalty_art_url = url
