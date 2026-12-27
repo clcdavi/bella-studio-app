@@ -8,7 +8,7 @@ Dos superficies:
 import ipaddress
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import urlparse
 
 from fastapi import (
@@ -40,7 +40,7 @@ from app.models import (
     StaffBlock,
 )
 from app.routers.owner import ALLOWED_TRANSITIONS
-from app.services import gestion, notifications
+from app.services import gestion, loyalty, notifications
 from app.services.availability import active_booking_clause
 
 router = APIRouter(tags=["integración gestión"])
@@ -100,6 +100,22 @@ class BlockOut(BaseModel):
 
 class StaffRefIn(BaseModel):
     external_ref: str | None = Field(default=None, min_length=1, max_length=64)
+
+
+class CreditIn(BaseModel):
+    kind: Literal["pesos", "percent"]
+    amount: int = Field(ge=0, le=2_000_000_000)
+
+    @model_validator(mode="after")
+    def _check(self) -> "CreditIn":
+        if self.kind == "percent" and self.amount > 100_00:
+            raise ValueError("El porcentaje no puede pasar de 100")
+        return self
+
+
+class LoyaltyIn(BaseModel):
+    visit_ref: str | None = Field(default=None, min_length=1, max_length=64)
+    credit: CreditIn | None = None
 
 
 class ExternalStatusIn(BaseModel):
@@ -423,7 +439,43 @@ async def set_status_from_gestion(
     booking.status = data.status
     if data.status == BookingStatus.cancelled:
         booking.cancelled_at = datetime.now(UTC)
+    granted = data.status == BookingStatus.completed and await loyalty.grant_booking(db, booking)
     await db.commit()
+    if granted:
+        background.add_task(notifications.scratch_ready, booking.id)
     if data.status == BookingStatus.cancelled:
         background.add_task(notifications.booking_cancelled, booking.id, False)
     return {"id": str(booking.id), "status": booking.status.value}
+
+
+@router.put(f"{API}/bookings/{{booking_id}}/loyalty")
+async def update_loyalty(
+    booking_id: uuid.UUID,
+    data: LoyaltyIn,
+    integration: Integration,
+    db: DB,
+    background: BackgroundTasks,
+) -> dict:
+    """Visitas y saldo de una clienta que ya fue atendida por un turno de la app.
+
+    La clienta se identifica por ese turno realizado, nunca por teléfono: el teléfono de
+    la app no está verificado y serviría para ver el saldo de otra persona.
+    """
+    booking = await db.scalar(
+        select(Booking).where(Booking.id == booking_id, Booking.salon_id == integration.salon_id)
+    )
+    if booking is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Turno no encontrado")
+    if booking.status != BookingStatus.completed:
+        raise HTTPException(status.HTTP_409_CONFLICT, "El turno todavía no fue realizado")
+    granted = bool(data.visit_ref) and await loyalty.grant(
+        db, booking.salon_id, booking.client_id, external_ref=data.visit_ref
+    )
+    if data.credit:
+        await loyalty.set_credit(
+            db, booking.salon_id, booking.client_id, data.credit.kind, data.credit.amount
+        )
+    await db.commit()
+    if granted:
+        background.add_task(notifications.scratch_ready, booking.id)
+    return {"granted": granted}

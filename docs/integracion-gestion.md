@@ -48,7 +48,19 @@ Base `/api/v1/integrations/gestion`, header `Authorization: Bearer bsk_…`.
 | DELETE | `/blocks/{external_id}` | Libera el horario (idempotente) |
 | GET | `/bookings?updated_since=&from=&to=` | Resincronizar si se perdieron webhooks |
 | POST | `/bookings/{id}/status` | `completed`, `no_show` o `cancelled` desde Gestión |
+| PUT | `/bookings/{id}/loyalty` | Tarjeta de premios: `{"visit_ref"?: "g-55", "credit"?: {"kind": "pesos"\|"percent", "amount": 300000}}` |
 
 Fechas con zona horaria (ISO 8601). Un bloqueo dura como máximo 7 días.
 Los bloqueos ocultan horarios en la app y la reserva valida contra ellos con lock por profesional.
 Desvincular borra los bloqueos importados.
+
+## Tarjeta de premios
+
+Se activa por salón (Panel → **Tarjeta de premios**). Cada turno realizado habilita un círculo para
+raspar; el 5 da un Bella Dólar y el 10 el premio del salón. El servidor decide qué hay en cada uno.
+
+- `{id}` en `/loyalty` es un turno de la app **ya realizado** de esa clienta. Es lo que la identifica:
+  el teléfono no está verificado, así que no alcanza para mostrar un saldo.
+- `visit_ref`: visita cargada en Gestión (no reservada por la app). Idempotente.
+- `credit`: saldo actual. `amount` en centavos, o en centésimos si es porcentaje (12,5 % = 1250).
+  La app solo lo muestra; se usa y descuenta en Gestión. Si aumenta, el Bella Dólar ganado queda entregado.

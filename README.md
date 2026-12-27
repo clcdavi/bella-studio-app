@@ -55,6 +55,7 @@ Tests (necesitan Postgres con base `bella_test`):
 4. Mercado Pago (seña online + webhook). ✅
 5. Notificaciones push (nuevo turno, confirmación, cancelación, recordatorio 24 h) y archivos de deploy. ✅ Deploy beta pendiente.
 6. Integración Gestión por API (hecho, ver [docs/integracion-gestion.md](docs/integracion-gestion.md)).
+7. Tarjeta de premios virtual: un círculo para raspar por turno realizado. ✅
 
 ## Activar Mercado Pago
 

@@ -29,6 +29,7 @@ export default function TabsLayout() {
         options={{ title: 'Explorar', headerShown: false, tabBarIcon: icon('search') }}
       />
       <Tabs.Screen name="turnos" options={{ title: 'Mis turnos', tabBarIcon: icon('calendar') }} />
+      <Tabs.Screen name="tarjeta" options={{ title: 'Mi tarjeta', tabBarIcon: icon('gift') }} />
       <Tabs.Screen
         name="mi-salon"
         options={{ title: 'Mi salón', tabBarIcon: icon('storefront'), href: isOwner ? undefined : null }}

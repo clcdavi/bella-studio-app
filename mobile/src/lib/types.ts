@@ -122,6 +122,9 @@ export interface OwnerSalon {
   timezone: string;
   visibility: Record<VisibilityField, boolean>;
   is_published: boolean;
+  loyalty_enabled: boolean;
+  loyalty_prize: string | null;
+  loyalty_art_url: string | null;
 }
 
 export interface Photo {
@@ -157,4 +160,41 @@ export interface OwnerStaff {
   external_ref: string | null;
   service_ids: string[];
   schedule: ScheduleBlock[];
+}
+
+// ---------- Tarjeta de premios ----------
+export type RewardKind = 'bonus' | 'prize';
+
+export interface LoyaltyCard {
+  salon_id: string;
+  salon_slug: string;
+  salon_name: string;
+  art_url: string | null;
+  card_number: number;
+  size: number;
+  bonus_at: number;
+  /** Círculos ya raspados de esta tarjeta. */
+  scratched: number;
+  /** Listos para raspar; puede incluir los de la próxima tarjeta. */
+  available: number;
+  next_visit: number | null;
+  prize: string | null;
+  /** Saldo de Bella Dólar: centavos, o centésimos de punto si es porcentaje. */
+  credit: { kind: 'pesos' | 'percent'; amount: number } | null;
+  /** Ganados y todavía no entregados por el salón. */
+  rewards: { id: string; kind: RewardKind }[];
+}
+
+export interface ScratchResult {
+  position: number;
+  kind: 'heart' | RewardKind;
+  card: LoyaltyCard;
+}
+
+export interface OwnerReward {
+  id: string;
+  kind: RewardKind;
+  client_name: string;
+  client_phone: string | null;
+  scratched_at: string;
 }

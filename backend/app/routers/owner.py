@@ -50,7 +50,7 @@ from app.schemas import (
     StaffOwnerOut,
     VisibilityIn,
 )
-from app.services import gestion, notifications
+from app.services import gestion, loyalty, notifications
 from app.services.media import InvalidImage, save_image
 
 router = APIRouter(prefix="/owner", tags=["panel dueño"])
@@ -446,8 +446,11 @@ async def set_booking_status(
         booking.hold_expires_at = None  # seña recibida (manual hasta integrar Mercado Pago)
     if data.status == BookingStatus.cancelled:
         booking.cancelled_at = datetime.now(UTC)
+    granted = data.status == BookingStatus.completed and await loyalty.grant_booking(db, booking)
     await gestion.enqueue(db, booking)
     await db.commit()
+    if granted:
+        background.add_task(notifications.scratch_ready, booking.id)
     if data.status == BookingStatus.confirmed:
         background.add_task(notifications.booking_confirmed, booking.id)
     elif data.status == BookingStatus.cancelled:

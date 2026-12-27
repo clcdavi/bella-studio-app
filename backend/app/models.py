@@ -113,6 +113,13 @@ class Salon(Timestamped, Base):
     default_deposit_percent: Mapped[int] = mapped_column(SmallInteger, default=0)
     cancellation_hours: Mapped[int] = mapped_column(SmallInteger, default=24)
     is_published: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    # Tarjeta de premios virtual: cada turno realizado habilita un círculo para raspar.
+    loyalty_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
+    loyalty_prize: Mapped[str | None] = mapped_column(String(120))
+    # Fondo propio de la tarjeta (con el logo). Vacío = fondo genérico con el nombre.
+    loyalty_art_url: Mapped[str | None] = mapped_column(String(500))
 
     owner: Mapped[User] = relationship(back_populates="salons")
     services: Mapped[list["Service"]] = relationship(
@@ -437,4 +444,58 @@ class OutboxEvent(Base):
             "next_attempt_at",
             postgresql_where=text("delivered_at IS NULL"),
         ),
+    )
+
+
+# ---------- Tarjeta de premios ----------
+class LoyaltyVisit(Base):
+    """Una visita = un círculo para raspar. `number` es correlativo por clienta y salón:
+    1-10 es la primera tarjeta, 11-20 la segunda, etc."""
+
+    __tablename__ = "loyalty_visits"
+
+    id: Mapped[uuid.UUID] = _uuid()
+    salon_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("salons.id", ondelete="CASCADE"))
+    client_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    number: Mapped[int] = mapped_column(Integer)
+    # Origen de la visita: turno de la app o turno cargado en Gestión.
+    booking_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("bookings.id", ondelete="SET NULL"), unique=True
+    )
+    external_ref: Mapped[str | None] = mapped_column(String(64))
+    scratched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    client: Mapped[User] = relationship()
+
+    __table_args__ = (
+        UniqueConstraint("salon_id", "client_id", "number", name="loyalty_visit_number"),
+        UniqueConstraint("salon_id", "external_ref", name="loyalty_visit_external_ref"),
+        CheckConstraint("number > 0", name="number_positive"),
+    )
+
+
+class LoyaltyCredit(Base):
+    """Saldo de Bella Dólar que informa Gestión. Acá solo se muestra; se usa y descuenta allá."""
+
+    __tablename__ = "loyalty_credits"
+
+    salon_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("salons.id", ondelete="CASCADE"), primary_key=True
+    )
+    client_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    kind: Mapped[str] = mapped_column(String(10))  # "pesos" | "percent"
+    # Centavos si es en pesos; centésimos de punto si es porcentaje (12,5 % = 1250).
+    amount: Mapped[int] = mapped_column(Integer)
+    # Última vez que el salón cargó saldo (no cuando se gastó).
+    loaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        CheckConstraint("amount >= 0", name="amount_non_negative"),
+        CheckConstraint("kind IN ('pesos', 'percent')", name="kind_valid"),
     )

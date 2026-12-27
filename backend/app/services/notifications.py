@@ -124,3 +124,15 @@ async def booking_reminder(booking_id: uuid.UUID) -> None:
         f"{b.service.name} en {b.salon.name} · {when(b, b.salon.timezone)}",
         {"type": "booking", "booking_id": str(b.id)},
     )
+
+
+async def scratch_ready(booking_id: uuid.UUID) -> None:
+    b = await _load(booking_id)
+    if not b:
+        return
+    await send_to_users(
+        [b.client_id],
+        "Tenés un círculo para raspar",
+        f"Gracias por tu visita a {b.salon.name}. Entrá a Mi tarjeta.",
+        {"type": "card"},
+    )

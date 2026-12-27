@@ -145,6 +145,13 @@ function Dashboard({ salon, onChange }: { salon: OwnerSalon; onChange: (s: Owner
         <MenuRow icon="megaphone" label="Promos" onPress={() => router.push(`${base}/promos`)} />
         <Divider />
         <MenuRow
+          icon="gift"
+          label="Tarjeta de premios"
+          hint="Tus clientas raspan un círculo por visita"
+          onPress={() => router.push(`${base}/premios`)}
+        />
+        <Divider />
+        <MenuRow
           icon="card"
           label="Cobro de señas"
           hint="Vinculá Mercado Pago"

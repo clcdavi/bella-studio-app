@@ -1,5 +1,6 @@
 import uuid
 from datetime import date, datetime, time
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
@@ -84,6 +85,9 @@ class SalonUpdate(BaseModel):
     default_deposit_percent: int | None = Field(default=None, ge=0, le=100)
     cancellation_hours: int | None = Field(default=None, ge=0, le=168)
     is_published: bool | None = None
+    loyalty_enabled: bool | None = None
+    loyalty_prize: str | None = Field(default=None, max_length=120)
+    loyalty_art_url: str | None = Field(default=None, max_length=500)
 
 
 class VisibilityIn(BaseModel):
@@ -105,6 +109,9 @@ class SalonOwnerOut(ORM, SalonBase):
     timezone: str
     visibility: dict[str, bool]
     is_published: bool
+    loyalty_enabled: bool
+    loyalty_prize: str | None
+    loyalty_art_url: str | None
 
 
 # ---------- Servicios ----------
@@ -315,6 +322,51 @@ class BookingDetailOut(BookingOut):
 
 class BookingStatusIn(BaseModel):
     status: BookingStatus
+
+
+# ---------- Tarjeta de premios ----------
+class LoyaltyCreditOut(ORM):
+    kind: Literal["pesos", "percent"]
+    amount: int  # centavos, o centésimos de punto si es porcentaje
+
+
+class LoyaltyRewardOut(BaseModel):
+    id: uuid.UUID
+    kind: Literal["bonus", "prize"]
+
+
+class LoyaltyCardOut(BaseModel):
+    salon_id: uuid.UUID
+    salon_slug: str
+    salon_name: str
+    art_url: str | None
+    card_number: int
+    size: int
+    bonus_at: int
+    scratched: int  # círculos ya raspados de esta tarjeta
+    available: int  # círculos listos para raspar (puede incluir los de la próxima tarjeta)
+    next_visit: int | None  # correlativo a mandar al raspar
+    prize: str | None
+    credit: LoyaltyCreditOut | None
+    rewards: list[LoyaltyRewardOut]  # ganados y todavía no entregados
+
+
+class ScratchIn(BaseModel):
+    visit: int = Field(ge=1)
+
+
+class ScratchOut(BaseModel):
+    position: int
+    kind: Literal["heart", "bonus", "prize"]
+    card: LoyaltyCardOut
+
+
+class OwnerRewardOut(BaseModel):
+    id: uuid.UUID
+    kind: Literal["bonus", "prize"]
+    client_name: str
+    client_phone: str | None
+    scratched_at: datetime
 
 
 assert set(VisibilityIn.model_fields) == set(VISIBILITY_FIELDS)
