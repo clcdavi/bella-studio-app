@@ -28,6 +28,8 @@ export interface PublicService {
   category: string | null;
   duration_minutes: number;
   price_cents: number | null;
+  /** Precio sin promo; solo viene si hay descuento. */
+  list_price_cents: number | null;
   deposit_cents: number | null;
   photos: string[];
 }
@@ -85,6 +87,8 @@ export interface Booking {
   deposit_cents: number;
   hold_expires_at: string | null;
   client_notes: string | null;
+  /** false = la seña se coordina con el salón. */
+  deposit_online: boolean;
 }
 
 export interface BookingDetail extends Booking {

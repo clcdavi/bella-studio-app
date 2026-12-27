@@ -3,7 +3,7 @@
 import re
 import unicodedata
 import uuid
-from datetime import UTC, datetime
+from datetime import datetime
 
 from fastapi import (
     APIRouter,
@@ -19,6 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from starlette.concurrency import run_in_threadpool
 
+from app.config import get_settings
 from app.deps import DB, CurrentOwner, OwnedSalon
 from app.models import (
     Booking,
@@ -50,6 +51,7 @@ from app.schemas import (
     StaffOwnerOut,
     VisibilityIn,
 )
+from app.services import bookings as booking_rules
 from app.services import gestion, loyalty, notifications
 from app.services.media import InvalidImage, save_image
 
@@ -124,7 +126,8 @@ async def update_visibility(data: VisibilityIn, salon: OwnedSalon, db: DB) -> Sa
 @router.post("/salons/{salon_id}/uploads", status_code=status.HTTP_201_CREATED)
 async def upload_image(salon: OwnedSalon, file: UploadFile = File(...)) -> dict[str, str]:
     """Sube una imagen y devuelve su URL para usar en logo, portada, fotos o promos."""
-    data = await file.read()
+    # Un byte de más alcanza para que save_image rechace, sin cargar archivos enormes.
+    data = await file.read(get_settings().max_upload_mb * 1024 * 1024 + 1)
     try:
         url = await run_in_threadpool(save_image, data, str(salon.id))
     except InvalidImage as exc:
@@ -441,11 +444,11 @@ async def set_booking_status(
             status.HTTP_409_CONFLICT,
             f"No se puede pasar de {booking.status.value} a {data.status.value}",
         )
+    if data.status == BookingStatus.cancelled:
+        await booking_rules.cancel(db, booking)
     booking.status = data.status
     if data.status == BookingStatus.confirmed:
         booking.hold_expires_at = None  # seña recibida (manual hasta integrar Mercado Pago)
-    if data.status == BookingStatus.cancelled:
-        booking.cancelled_at = datetime.now(UTC)
     granted = data.status == BookingStatus.completed and await loyalty.grant_booking(db, booking)
     await gestion.enqueue(db, booking)
     await db.commit()

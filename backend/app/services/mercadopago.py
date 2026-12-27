@@ -6,18 +6,21 @@ La plataforma puede cobrar una comisión (`marketplace_fee`).
 
 import hashlib
 import hmac
+import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlencode
 
 import httpx
 import jwt
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.models import Booking, MercadoPagoAccount
 from app.services.crypto import decrypt, encrypt
 
+log = logging.getLogger(__name__)
 # Permite inyectar un transport falso en tests.
 transport: httpx.AsyncBaseTransport | None = None
 
@@ -26,8 +29,14 @@ class MercadoPagoError(Exception):
     pass
 
 
-def _client() -> httpx.AsyncClient:
-    return httpx.AsyncClient(base_url=get_settings().mp_api_url, timeout=15, transport=transport)
+async def _request(method: str, path: str, **kwargs: Any) -> httpx.Response:
+    try:
+        async with httpx.AsyncClient(
+            base_url=get_settings().mp_api_url, timeout=15, transport=transport
+        ) as c:
+            return await c.request(method, path, **kwargs)
+    except httpx.HTTPError as exc:
+        raise MercadoPagoError(f"Sin respuesta de Mercado Pago ({type(exc).__name__})") from exc
 
 
 def redirect_uri() -> str:
@@ -68,11 +77,11 @@ def authorization_url(salon_id: str) -> str:
 
 async def _token_request(data: dict[str, str]) -> dict[str, Any]:
     s = get_settings()
-    async with _client() as c:
-        r = await c.post(
-            "/oauth/token",
-            data={"client_id": s.mp_client_id, "client_secret": s.mp_client_secret, **data},
-        )
+    r = await _request(
+        "POST",
+        "/oauth/token",
+        data={"client_id": s.mp_client_id, "client_secret": s.mp_client_secret, **data},
+    )
     if r.status_code >= 400:
         raise MercadoPagoError(f"OAuth falló ({r.status_code})")
     return r.json()
@@ -98,15 +107,41 @@ async def exchange_code(account: MercadoPagoAccount, code: str) -> None:
     _apply_token(account, data)
 
 
-async def access_token(db: AsyncSession, account: MercadoPagoAccount) -> str:
-    """Devuelve un access token vigente; lo renueva si vence en menos de 7 días."""
+def _needs_refresh(account: MercadoPagoAccount) -> bool:
     soon = datetime.now(UTC) + timedelta(days=7)
-    if account.expires_at and account.expires_at < soon and account.refresh_token_enc:
-        data = await _token_request(
-            {"grant_type": "refresh_token", "refresh_token": decrypt(account.refresh_token_enc)}
+    return bool(account.expires_at and account.expires_at < soon and account.refresh_token_enc)
+
+
+async def access_token(db: AsyncSession, account: MercadoPagoAccount) -> str:
+    """Devuelve un access token vigente; lo renueva si vence en menos de 7 días.
+
+    Al renovar hace commit: el refresh token anterior deja de servir, así que el nuevo se
+    guarda aunque después falle lo demás. Llamar antes de modificar otros datos.
+    """
+    if _needs_refresh(account):
+        # Lock de fila: dos pedidos simultáneos no deben gastar el mismo refresh token.
+        await db.scalar(
+            select(MercadoPagoAccount)
+            .where(MercadoPagoAccount.id == account.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         )
-        _apply_token(account, data)
-        await db.flush()
+        try:
+            if _needs_refresh(account):
+                refresh_token = decrypt(account.refresh_token_enc)
+                _apply_token(
+                    account,
+                    await _token_request(
+                        {"grant_type": "refresh_token", "refresh_token": refresh_token}
+                    ),
+                )
+        except MercadoPagoError:
+            # Falló la renovación, pero el token actual puede seguir vigente.
+            if account.expires_at <= datetime.now(UTC):
+                raise
+            log.warning("No se pudo renovar el token de Mercado Pago (%s)", account.id)
+        finally:
+            await db.commit()
     return decrypt(account.access_token_enc)
 
 
@@ -143,23 +178,24 @@ async def create_deposit_preference(
         )
     if s.mp_marketplace_fee_percent > 0:
         body["marketplace_fee"] = round(amount * s.mp_marketplace_fee_percent / 100, 2)
-    async with _client() as c:
-        r = await c.post(
-            "/checkout/preferences",
-            json=body,
-            headers={
-                "Authorization": f"Bearer {token}",
-                "X-Idempotency-Key": f"deposit-{booking.id}",
-            },
-        )
+    r = await _request(
+        "POST",
+        "/checkout/preferences",
+        json=body,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "X-Idempotency-Key": f"deposit-{booking.id}",
+        },
+    )
     if r.status_code >= 400:
         raise MercadoPagoError(f"No se pudo crear el pago ({r.status_code})")
     return r.json()
 
 
 async def get_payment(token: str, payment_id: str) -> dict[str, Any]:
-    async with _client() as c:
-        r = await c.get(f"/v1/payments/{payment_id}", headers={"Authorization": f"Bearer {token}"})
+    r = await _request(
+        "GET", f"/v1/payments/{payment_id}", headers={"Authorization": f"Bearer {token}"}
+    )
     if r.status_code >= 400:
         raise MercadoPagoError(f"No se pudo leer el pago ({r.status_code})")
     return r.json()

@@ -27,7 +27,7 @@ DEMO = [
             ("Perfilado de cejas", "cejas", 30, 8000),
         ],
         "staff": ["Ana", "Belén"],
-        "promo": ("Martes 20% off en semi", 20),
+        "promo": ("20% off en semi", 20),
     },
     {
         "slug": "nails-victoria",
@@ -102,7 +102,16 @@ async def main() -> None:
                 for name in d["staff"]
             ]
             if d["promo"]:
-                salon.promotions = [Promotion(title=d["promo"][0], discount_percent=d["promo"][1])]
+                await db.flush()  # asigna el id del servicio
+                title, discount = d["promo"]
+                db.add(
+                    Promotion(
+                        salon_id=salon.id,
+                        title=title,
+                        discount_percent=discount,
+                        service_id=salon.services[0].id,
+                    )
+                )
         await db.commit()
         print("Demo cargada: demo@bellastudio.app / demo1234")
 

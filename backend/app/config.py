@@ -17,7 +17,17 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["*"]
     # Minutos que se reserva un turno a la espera de la seña antes de liberarse.
     deposit_hold_minutes: int = 30
+    # Sin Mercado Pago la seña se coordina a mano: el salón necesita más tiempo.
+    manual_deposit_hold_hours: int = 24
     slot_step_minutes: int = 15
+    # Topes por clienta, para que nadie acapare la agenda.
+    max_pending_deposits: int = 3
+    max_active_bookings: int = 8
+    # Intentos por ventana de 15 minutos (login) y por hora (registro).
+    login_attempts_per_device: int = 10
+    login_attempts_per_email: int = 100
+    login_attempts_per_ip: int = 100
+    registrations_per_ip: int = 30
     # Archivos subidos (fotos). En beta: disco local servido en /media.
     media_dir: str = "media"
     public_base_url: str = "http://localhost:8000"

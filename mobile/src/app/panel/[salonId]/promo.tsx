@@ -111,7 +111,7 @@ function PromoForm({
           label="Título"
           value={form.title}
           onChangeText={set('title')}
-          placeholder="Ej: Martes 20% off en semi"
+          placeholder="Ej: 20% off en semi"
         />
         <Field
           label="Descuento % (opcional)"
@@ -119,6 +119,10 @@ function PromoForm({
           onChangeText={set('discount')}
           keyboardType="number-pad"
         />
+        <Muted style={{ marginBottom: space.md }}>
+          Se descuenta solo del precio al reservar, en el servicio y las fechas que elijas. Si la promo tiene
+          otra condición (por ejemplo, solo martes), dejalo vacío.
+        </Muted>
         <Field
           label="Detalle (opcional)"
           value={form.description}

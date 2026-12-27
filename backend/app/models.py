@@ -335,7 +335,7 @@ class PaymentStatus(enum.StrEnum):
     rejected = "rejected"
     cancelled = "cancelled"
     refunded = "refunded"
-    # Pago aprobado pero el turno ya no estaba disponible: el salón debe devolverlo.
+    # Pago aprobado de un turno cancelado o ya no disponible: el salón debe devolverlo.
     refund_needed = "refund_needed"
 
 
@@ -356,6 +356,16 @@ class Payment(Timestamped, Base):
     raw: Mapped[dict | None] = mapped_column(JSONB)
 
     booking: Mapped[Booking] = relationship(back_populates="payments")
+
+
+class RateLimit(Base):
+    """Contador de intentos por ventana. En la base para que valga entre procesos."""
+
+    __tablename__ = "rate_limits"
+
+    key: Mapped[str] = mapped_column(String(128), primary_key=True)
+    count: Mapped[int] = mapped_column(Integer)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
 
 
 class PushToken(Timestamped, Base):

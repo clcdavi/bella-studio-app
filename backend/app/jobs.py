@@ -10,7 +10,7 @@ from sqlalchemy import select, update
 from app.config import get_settings
 from app.db import SessionLocal
 from app.models import Booking, BookingStatus
-from app.services import gestion, notifications
+from app.services import gestion, notifications, ratelimit
 
 log = logging.getLogger("jobs")
 INTERVAL_SECONDS = 60
@@ -65,6 +65,8 @@ async def run_once() -> None:
     released = await release_expired_holds()
     reminded = await send_reminders()
     delivered = await gestion.deliver_pending()
+    async with SessionLocal() as db:
+        await ratelimit.purge_expired(db)
     if released or reminded or delivered:
         log.info(
             "reservas liberadas=%s recordatorios=%s webhooks=%s", released, reminded, delivered

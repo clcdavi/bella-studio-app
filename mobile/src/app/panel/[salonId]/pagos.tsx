@@ -89,8 +89,10 @@ export default function Payments() {
         )}
       </Card>
       <Muted>
-        Cómo funciona: el cliente reserva y tiene 30 minutos para pagar la seña. Al acreditarse, el turno se
-        confirma solo. Si no paga, el horario se libera. Configurá el % de seña en Perfil y contacto.
+        {data.available && data.connected
+          ? 'Cómo funciona: el cliente reserva y tiene 30 minutos para pagar la seña. Al acreditarse, el turno se confirma solo. Si no paga, el horario se libera.'
+          : 'Cómo funciona: coordinás la seña con el cliente y tocás “Seña recibida” en la Agenda. Tenés 24 horas (o hasta el turno, si es antes); después el horario se libera.'}{' '}
+        Configurá el % de seña en Perfil y contacto.
       </Muted>
     </ScrollView>
   );

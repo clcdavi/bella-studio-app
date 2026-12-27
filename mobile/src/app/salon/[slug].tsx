@@ -137,7 +137,12 @@ function ServiceCard({ svc, slug }: { svc: PublicService; slug: string }) {
           </Muted>
           {svc.description ? <Muted>{svc.description}</Muted> : null}
         </View>
-        <Body style={{ fontWeight: '700' }}>{formatMoney(svc.price_cents)}</Body>
+        <View style={{ alignItems: 'flex-end' }}>
+          {svc.list_price_cents ? (
+            <Muted style={{ textDecorationLine: 'line-through' }}>{formatMoney(svc.list_price_cents)}</Muted>
+          ) : null}
+          <Body style={{ fontWeight: '700' }}>{formatMoney(svc.price_cents)}</Body>
+        </View>
       </View>
       <Button
         title="Reservar"

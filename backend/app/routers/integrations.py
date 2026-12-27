@@ -40,6 +40,7 @@ from app.models import (
     StaffBlock,
 )
 from app.routers.owner import ALLOWED_TRANSITIONS
+from app.services import bookings as booking_rules
 from app.services import gestion, loyalty, notifications
 from app.services.availability import active_booking_clause
 
@@ -436,15 +437,16 @@ async def set_status_from_gestion(
             status.HTTP_409_CONFLICT,
             f"No se puede pasar de {booking.status.value} a {data.status.value}",
         )
+    refund = data.status == BookingStatus.cancelled and await booking_rules.cancel(db, booking)
     booking.status = data.status
-    if data.status == BookingStatus.cancelled:
-        booking.cancelled_at = datetime.now(UTC)
     granted = data.status == BookingStatus.completed and await loyalty.grant_booking(db, booking)
     await db.commit()
     if granted:
         background.add_task(notifications.scratch_ready, booking.id)
     if data.status == BookingStatus.cancelled:
         background.add_task(notifications.booking_cancelled, booking.id, False)
+    if refund:
+        background.add_task(notifications.refund_needed, booking.id)
     return {"id": str(booking.id), "status": booking.status.value}
 
 

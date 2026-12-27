@@ -1,11 +1,16 @@
-from fastapi import FastAPI
+import logging
+
+from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.exc import DataError
 
 from app.config import get_settings
 from app.routers import auth, bookings, integrations, loyalty, owner, payments, public
 from app.services.media import media_root
 
+log = logging.getLogger(__name__)
 settings = get_settings()
 if settings.environment == "production" and settings.jwt_secret == "cambiar-en-produccion":
     raise RuntimeError("JWT_SECRET sin configurar en producción")
@@ -31,6 +36,15 @@ app.include_router(loyalty.router, prefix=API)
 app.include_router(payments.router, prefix=API)
 app.include_router(integrations.router, prefix=API)
 app.mount("/media", StaticFiles(directory=media_root()), name="media")
+
+
+@app.exception_handler(DataError)
+async def invalid_data(request: Request, exc: DataError) -> JSONResponse:
+    """Red de seguridad: un valor que la base no admite es error del pedido, no del servidor."""
+    log.warning("Dato inválido en %s %s", request.method, request.url.path)
+    return JSONResponse(
+        {"detail": "Revisá los datos ingresados"}, status.HTTP_422_UNPROCESSABLE_CONTENT
+    )
 
 
 @app.get("/health", tags=["infra"])

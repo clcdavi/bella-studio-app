@@ -19,6 +19,7 @@ from app.models import (
     MercadoPagoAccount,
     Payment,
     PaymentStatus,
+    Staff,
 )
 from app.services import gestion, notifications
 from app.services import mercadopago as mp
@@ -216,14 +217,33 @@ async def mp_webhook(request: Request, db: DB, background: BackgroundTasks):
     except mp.MercadoPagoError:
         # 5xx: Mercado Pago reintenta más tarde.
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Reintentar") from None
-    confirmed = await apply_payment(db, salon_id, payment_data)
-    if confirmed:
-        background.add_task(notifications.booking_confirmed, confirmed)
+    result = await apply_payment(db, salon_id, payment_data)
+    if result:
+        booking_id, confirmed = result
+        background.add_task(
+            notifications.booking_confirmed if confirmed else notifications.refund_needed,
+            booking_id,
+        )
     return {"ok": True}
 
 
-async def apply_payment(db: DB, salon_id: uuid.UUID, data: dict) -> uuid.UUID | None:
-    """Aplica el estado del pago. Devuelve el id del turno si quedó confirmado ahora."""
+async def _slot_is_free(db: DB, booking: Booking) -> bool:
+    """El horario de una reserva vencida no pasó ni fue ocupado desde Gestión.
+
+    Los choques con otros turnos de la app los detecta la restricción de la base.
+    """
+    if booking.starts_at <= datetime.now(UTC):
+        return False
+    # Mismo lock que al reservar y al recibir bloqueos de Gestión.
+    await db.execute(select(Staff.id).where(Staff.id == booking.staff_id).with_for_update())
+    return not await gestion.blocked(
+        db, booking.salon_id, booking.staff_id, booking.starts_at, booking.ends_at
+    )
+
+
+async def apply_payment(db: DB, salon_id: uuid.UUID, data: dict) -> tuple[uuid.UUID, bool] | None:
+    """Aplica el estado del pago. Si hay algo nuevo que avisar devuelve (turno, confirmado);
+    confirmado=False significa que el salón debe devolver la seña."""
     try:
         booking_id = uuid.UUID(str(data.get("external_reference", "")))
     except ValueError:
@@ -247,6 +267,7 @@ async def apply_payment(db: DB, salon_id: uuid.UUID, data: dict) -> uuid.UUID | 
         payment.provider_payment_id = mp_id
         db.add(payment)
     payment.raw = {k: data.get(k) for k in ("id", "status", "status_detail", "transaction_amount")}
+    was_refund = payment.status == PaymentStatus.refund_needed
     payment.status = new_status
 
     await db.flush()
@@ -264,7 +285,7 @@ async def apply_payment(db: DB, salon_id: uuid.UUID, data: dict) -> uuid.UUID | 
             and booking.cancelled_at
             and booking.cancelled_at >= booking.hold_expires_at
         )
-        if not released_by_system:
+        if not released_by_system or not await _slot_is_free(db, booking):
             payment.status = PaymentStatus.refund_needed
         else:
             # La reserva venció antes de acreditarse el pago: se reactiva si sigue libre.
@@ -281,5 +302,7 @@ async def apply_payment(db: DB, salon_id: uuid.UUID, data: dict) -> uuid.UUID | 
         await gestion.enqueue(db, booking)
     await db.commit()
     if not was_confirmed and booking.status == BookingStatus.confirmed:
-        return booking.id
+        return booking.id, True
+    if payment.status == PaymentStatus.refund_needed and not was_refund:
+        return booking.id, False
     return None

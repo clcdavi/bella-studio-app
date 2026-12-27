@@ -114,6 +114,19 @@ async def booking_cancelled(booking_id: uuid.UUID, by_client: bool) -> None:
         )
 
 
+async def refund_needed(booking_id: uuid.UUID) -> None:
+    b = await _load(booking_id)
+    if not b:
+        return
+    await send_to_users(
+        [b.salon.owner_id],
+        "Tenés que devolver una seña",
+        f"{b.client.full_name} · {b.service.name} · {when(b, b.salon.timezone)}. "
+        "Devolvela desde Mercado Pago.",
+        {"type": "booking", "booking_id": str(b.id), "salon_id": str(b.salon_id)},
+    )
+
+
 async def booking_reminder(booking_id: uuid.UUID) -> None:
     b = await _load(booking_id)
     if not b:

@@ -105,9 +105,15 @@ export default function BookScreen() {
       });
       const when = `${formatDateLong(booking.starts_at, salon!.timezone)} a las ${formatTime(booking.starts_at, salon!.timezone)}`;
       if (booking.status === 'pending_deposit') {
+        const deposit = formatMoney(booking.deposit_cents);
+        const until = booking.hold_expires_at
+          ? ` antes del ${formatDateLong(booking.hold_expires_at, salon!.timezone).toLowerCase()} a las ${formatTime(booking.hold_expires_at, salon!.timezone)}`
+          : '';
         notify(
           'Turno reservado',
-          `${when}.\nPagá la seña de ${formatMoney(booking.deposit_cents)} desde Mis turnos en los próximos 30 minutos para confirmarlo.`,
+          booking.deposit_online
+            ? `${when}.\nPagá la seña de ${deposit} desde Mis turnos${until} para confirmarlo.`
+            : `${when}.\nCoordiná la seña de ${deposit} con el salón${until} para confirmarlo.`,
         );
       } else {
         notify('¡Turno confirmado!', when);
@@ -131,6 +137,7 @@ export default function BookScreen() {
           <Subtitle>{service.name}</Subtitle>
           <Muted>
             {formatDuration(service.duration_minutes)} · {formatMoney(service.price_cents)}
+            {service.list_price_cents ? ` (antes ${formatMoney(service.list_price_cents)})` : ''}
             {service.deposit_cents ? ` · Seña ${formatMoney(service.deposit_cents)}` : ''}
           </Muted>
         </Card>
