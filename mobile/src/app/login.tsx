@@ -50,6 +50,12 @@ export default function Login() {
         {error ? <Muted style={{ color: colors.danger, marginBottom: space.md }}>{error}</Muted> : null}
         <Button title="Ingresar" loading={loading} disabled={!email || !password} onPress={submit} />
         <Button
+          title="Olvidé mi contraseña"
+          variant="ghost"
+          style={{ marginTop: space.sm }}
+          onPress={() => router.push({ pathname: '/recuperar', params: { email: email.trim() } })}
+        />
+        <Button
           title="No tengo cuenta"
           variant="ghost"
           style={{ marginTop: space.sm }}

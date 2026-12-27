@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
-import { ApiError, get, markAuthReady, post, setAuthToken, setUnauthorizedHandler } from './api';
+import { api, ApiError, get, markAuthReady, post, setAuthToken, setUnauthorizedHandler } from './api';
 import { registerForPush, unregisterPush } from './push';
 import { getItem, setItem } from './storage';
 import type { Role, User } from './types';
@@ -22,6 +22,8 @@ interface AuthState {
     role: Role;
   }) => Promise<void>;
   logout: () => Promise<void>;
+  resetPassword: (email: string, code: string, password: string) => Promise<void>;
+  deleteAccount: (password: string) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -131,8 +133,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const { access_token } = await post<{ access_token: string }>('/auth/register', data);
         await startSession(access_token);
       },
+      resetPassword: async (email, code, password) => {
+        const { access_token } = await post<{ access_token: string }>('/auth/password/reset', {
+          email,
+          code,
+          password,
+        });
+        await startSession(access_token);
+      },
+      deleteAccount: async (password) => {
+        await api('DELETE', '/auth/me', { body: { password } });
+        await clearSession();
+      },
     }),
-    [user, loading, logout, startSession],
+    [user, loading, logout, startSession, clearSession],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
