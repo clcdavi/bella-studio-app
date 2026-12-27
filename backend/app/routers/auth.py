@@ -1,6 +1,6 @@
 from datetime import timedelta
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
@@ -8,14 +8,23 @@ from sqlalchemy.exc import IntegrityError
 from app.config import get_settings
 from app.deps import DB, CurrentUser
 from app.models import PushToken, User
-from app.schemas import LoginIn, RegisterIn, TokenOut, UserOut
+from app.schemas import (
+    DeleteAccountIn,
+    ForgotPasswordIn,
+    LoginIn,
+    RegisterIn,
+    ResetPasswordIn,
+    TokenOut,
+    UserOut,
+)
 from app.security import create_access_token, hash_password, verify_password
-from app.services import ratelimit
+from app.services import accounts, notifications, ratelimit
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 LOGIN_WINDOW = timedelta(minutes=15)
 REGISTER_WINDOW = timedelta(hours=1)
+RESET_WINDOW = timedelta(hours=1)
 
 
 @router.post("/register", response_model=TokenOut, status_code=status.HTTP_201_CREATED)
@@ -39,7 +48,7 @@ async def register(data: RegisterIn, db: DB, request: Request) -> TokenOut:
     except IntegrityError:
         await db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, "Email ya registrado") from None
-    return TokenOut(access_token=create_access_token(user.id))
+    return TokenOut(access_token=create_access_token(user.id, user.token_version))
 
 
 @router.post("/login", response_model=TokenOut)
@@ -57,12 +66,69 @@ async def login(data: LoginIn, db: DB, request: Request) -> TokenOut:
     if user is None or not user.is_active or not verify_password(data.password, user.password_hash):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Email o contraseña incorrectos")
     await ratelimit.reset(db, by_device, by_email)
-    return TokenOut(access_token=create_access_token(user.id))
+    return TokenOut(access_token=create_access_token(user.id, user.token_version))
 
 
 @router.get("/me", response_model=UserOut)
 async def me(user: CurrentUser) -> User:
     return user
+
+
+@router.post("/password/forgot", status_code=status.HTTP_202_ACCEPTED)
+async def forgot_password(
+    data: ForgotPasswordIn, db: DB, request: Request, background: BackgroundTasks
+) -> dict[str, str]:
+    """Manda un código por email. Responde igual exista o no la cuenta."""
+    s = get_settings()
+    if not s.mail_enabled:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "Todavía no podemos enviar emails. Probá más tarde"
+        )
+    ip, email = ratelimit.client_ip(request), data.email.lower()
+    by_device = ratelimit.make_key("forgot-device", email, ip)
+    await ratelimit.hit(db, by_device, s.reset_codes_per_device, LOGIN_WINDOW)
+    by_ip = ratelimit.make_key("forgot-ip", ip)
+    await ratelimit.hit(db, by_ip, s.reset_codes_per_ip, RESET_WINDOW)
+    by_email = ratelimit.make_key("forgot-email", email)
+    await ratelimit.hit(db, by_email, s.reset_codes_per_email, RESET_WINDOW)
+    background.add_task(accounts.send_reset_code, email)
+    return {"detail": "Si la cuenta existe, te enviamos un código"}
+
+
+@router.post("/password/reset", response_model=TokenOut)
+async def reset_password(data: ResetPasswordIn, db: DB, request: Request) -> TokenOut:
+    """Cambia la contraseña con el código, cierra las demás sesiones y abre una nueva."""
+    ip, email = ratelimit.client_ip(request), data.email.lower()
+    by_ip = ratelimit.make_key("reset-ip", ip)
+    await ratelimit.hit(db, by_ip, get_settings().login_attempts_per_ip, LOGIN_WINDOW)
+    user = await accounts.reset_password(db, email, data.code, data.password)
+    if user is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Código incorrecto o vencido")
+    await ratelimit.reset(
+        db,
+        ratelimit.make_key("login-device", email, ip),
+        ratelimit.make_key("login-email", email),
+    )
+    return TokenOut(access_token=create_access_token(user.id, user.token_version))
+
+
+@router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_me(
+    data: DeleteAccountIn, user: CurrentUser, db: DB, background: BackgroundTasks
+) -> None:
+    """Elimina la cuenta: borra los datos personales y cancela los turnos futuros."""
+    key = ratelimit.make_key("delete-account", str(user.id))
+    await ratelimit.hit(db, key, get_settings().login_attempts_per_device, LOGIN_WINDOW)
+    if not verify_password(data.password, user.password_hash):
+        # 403 y no 401: la sesión sigue siendo válida.
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Contraseña incorrecta")
+    deleted = await accounts.delete_account(db, user.id)
+    await ratelimit.reset(db, key)
+    for booking_id, refund in deleted.cancelled:
+        background.add_task(notifications.booking_cancelled, booking_id, True)
+        if refund:
+            background.add_task(notifications.refund_needed, booking_id)
+    background.add_task(accounts.remove_media, deleted.salon_ids)
 
 
 class PushTokenIn(BaseModel):

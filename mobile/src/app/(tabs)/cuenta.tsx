@@ -33,6 +33,7 @@ export default function Account() {
         <Muted>{user.role === 'owner' ? 'Cuenta de salón' : 'Cuenta de cliente'}</Muted>
       </Card>
       <Button title="Cerrar sesión" variant="danger" onPress={logout} />
+      <Button title="Eliminar cuenta" variant="ghost" onPress={() => router.push('/eliminar-cuenta')} />
     </ScrollView>
   );
 }

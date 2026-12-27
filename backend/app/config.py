@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -28,6 +29,10 @@ class Settings(BaseSettings):
     login_attempts_per_email: int = 100
     login_attempts_per_ip: int = 100
     registrations_per_ip: int = 30
+    # Pedidos de código para recuperar la contraseña: por 15 minutos (dispositivo) y por hora.
+    reset_codes_per_device: int = 3
+    reset_codes_per_email: int = 10
+    reset_codes_per_ip: int = 30
     # Archivos subidos (fotos). En beta: disco local servido en /media.
     media_dir: str = "media"
     public_base_url: str = "http://localhost:8000"
@@ -47,8 +52,20 @@ class Settings(BaseSettings):
     push_enabled: bool = True
     reminder_hours_before: int = 24
 
+    # Emails (recuperar contraseña) por SMTP. Sin host o remitente = desactivados.
+    smtp_host: str = ""
+    smtp_port: int = 465
+    smtp_security: Literal["ssl", "starttls", "none"] = "ssl"
+    smtp_user: str = ""
+    smtp_password: str = ""
+    mail_from: str = ""
+
     # Deep link para volver a la app después de pagar.
     app_scheme: str = "bellastudio"
+
+    @property
+    def mail_enabled(self) -> bool:
+        return bool(self.smtp_host and self.mail_from)
 
     @property
     def mp_enabled(self) -> bool:

@@ -19,9 +19,9 @@ async def get_current_user(
 ) -> User:
     if creds is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "No autenticado")
-    user_id = decode_access_token(creds.credentials)
-    user = await db.get(User, user_id) if user_id else None
-    if user is None or not user.is_active:
+    claims = decode_access_token(creds.credentials)
+    user = await db.get(User, claims[0]) if claims else None
+    if user is None or not user.is_active or user.token_version != claims[1]:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token inválido")
     return user
 

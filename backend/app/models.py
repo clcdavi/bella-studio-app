@@ -82,6 +82,10 @@ class User(Timestamped, Base):
         Enum(UserRole, name="user_role"), default=UserRole.client
     )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Sube al cambiar la contraseña: los tokens emitidos con otra versión dejan de valer.
+    token_version: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    # Cuenta eliminada por su dueña: la fila queda anónima para conservar el historial.
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     salons: Mapped[list["Salon"]] = relationship(back_populates="owner")
 
@@ -372,6 +376,19 @@ class RateLimit(Base):
     key: Mapped[str] = mapped_column(String(128), primary_key=True)
     count: Mapped[int] = mapped_column(Integer)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class PasswordReset(Base):
+    """Código vigente para cambiar la contraseña (uno por cuenta). Solo se guarda el hash."""
+
+    __tablename__ = "password_resets"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    code_hash: Mapped[str] = mapped_column(String(64))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class PushToken(Timestamped, Base):

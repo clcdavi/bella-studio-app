@@ -11,7 +11,16 @@ from sqlalchemy.orm import selectinload
 
 from app.config import get_settings
 from app.deps import DB, CurrentUser
-from app.models import Booking, BookingStatus, MercadoPagoAccount, Promotion, Salon, Service, Staff
+from app.models import (
+    Booking,
+    BookingStatus,
+    MercadoPagoAccount,
+    Promotion,
+    Salon,
+    Service,
+    Staff,
+    User,
+)
 from app.schemas import BookingDetailOut, BookingIn, BookingOut
 from app.services import bookings as booking_rules
 from app.services import gestion, notifications
@@ -51,8 +60,9 @@ async def salons_with_online_deposit(db: DB, salon_ids: set[uuid.UUID]) -> set[u
 async def check_client_limits(db: DB, client_id: uuid.UUID, now: datetime, deposit: int) -> None:
     """Evita que una clienta acapare horarios. El lock serializa sus reservas simultáneas."""
     s = get_settings()
-    key = func.hashtextextended(f"bookings:{client_id}", 0)
-    await db.execute(select(func.pg_advisory_xact_lock(key)))
+    await booking_rules.lock_client(db, client_id)
+    if not await db.scalar(select(User.is_active).where(User.id == client_id)):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token inválido")  # recién eliminada
     pending = Booking.status == BookingStatus.pending_deposit
     active, waiting = (
         await db.execute(
@@ -79,7 +89,13 @@ async def create_booking(
     slug: str, data: BookingIn, user: CurrentUser, db: DB, background: BackgroundTasks
 ) -> BookingOut:
     now = datetime.now(UTC)
-    salon = await db.scalar(select(Salon).where(Salon.slug == slug, Salon.is_published.is_(True)))
+    # FOR KEY SHARE: no frena otras reservas ni ediciones, pero sí se ordena con el cierre
+    # del salón al eliminar la cuenta de la dueña.
+    salon = await db.scalar(
+        select(Salon)
+        .where(Salon.slug == slug, Salon.is_published.is_(True))
+        .with_for_update(read=True, key_share=True)
+    )
     if salon is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Salón no encontrado")
     service = await db.scalar(
