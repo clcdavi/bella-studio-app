@@ -1,6 +1,8 @@
 import asyncio
+import io
 from datetime import UTC, datetime, timedelta
 
+from PIL import Image
 from sqlalchemy import select
 
 from app.db import SessionLocal
@@ -251,3 +253,47 @@ async def test_concurrent_visits_get_different_numbers(client, salon):
     async with SessionLocal() as db:
         numbers = list(await db.scalars(select(LoyaltyVisit.number).order_by(LoyaltyVisit.number)))
     assert numbers == [1, 2, 3, 4, 5]
+
+
+async def test_card_settings_from_gestion(client, salon):
+    creds = await link(client, salon)
+    url = "/integrations/gestion/card"
+    r = await client.get(url, headers=api(creds))
+    assert r.json() == {
+        "salon_name": "Bella Uñas San Fernando",
+        "enabled": False,
+        "prize": None,
+        "art_url": None,
+        "pending": [],
+    }
+    r = await client.patch(
+        url, json={"enabled": True, "prize": " Manos gratis "}, headers=api(creds)
+    )
+    assert (r.json()["enabled"], r.json()["prize"]) == (True, "Manos gratis")
+    # Lo que no se manda no cambia.
+    r = await client.patch(url, json={"enabled": False}, headers=api(creds))
+    assert (r.json()["enabled"], r.json()["prize"]) == (False, "Manos gratis")
+    await client.patch(url, json={"enabled": True}, headers=api(creds))
+
+    buf = io.BytesIO()
+    Image.new("RGB", (340, 220), "beige").save(buf, "PNG")
+    files = {"file": ("fondo.png", buf.getvalue(), "image/png")}
+    r = await client.post(f"{url}/art", files=files, headers=api(creds))
+    assert r.status_code == 200 and "/media/" in r.json()["art_url"]
+    r = await client.post(f"{url}/art", files={"file": ("x.png", b"no")}, headers=api(creds))
+    assert r.status_code == 422
+    r = await client.patch(url, json={"clear_art": True}, headers=api(creds))
+    assert r.json()["art_url"] is None
+
+    ana = await register(client, "ana@test.com")
+    for b in await bookings(salon, "ana@test.com", 5):
+        await set_status(client, salon, b)
+    for n in range(1, 6):
+        await scratch(client, salon, ana, n)
+    [p] = (await client.get(url, headers=api(creds))).json()["pending"]
+    assert (p["kind"], p["client_name"]) == ("bonus", "Test User")
+    r = await client.post(f"{url}/rewards/{p['id']}/deliver", headers=api(creds))
+    assert r.status_code == 204
+    assert (await client.get(url, headers=api(creds))).json()["pending"] == []
+    assert (await client.get(url)).status_code == 401
+    assert (await client.patch(url, json={}, headers=salon["owner"])).status_code == 401

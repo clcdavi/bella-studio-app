@@ -15,16 +15,19 @@ from fastapi import (
     APIRouter,
     BackgroundTasks,
     Depends,
+    File,
     HTTPException,
     Path,
     Query,
     Response,
+    UploadFile,
     status,
 )
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import selectinload
+from starlette.concurrency import run_in_threadpool
 
 from app.config import get_settings
 from app.deps import DB, OwnedSalon
@@ -39,10 +42,13 @@ from app.models import (
     Staff,
     StaffBlock,
 )
+from app.routers.loyalty import list_pending, mark_delivered
 from app.routers.owner import ALLOWED_TRANSITIONS
+from app.schemas import OwnerRewardOut
 from app.services import bookings as booking_rules
 from app.services import gestion, loyalty, notifications
 from app.services.availability import active_booking_clause
+from app.services.media import InvalidImage, save_image
 
 router = APIRouter(tags=["integración gestión"])
 _bearer = HTTPBearer(auto_error=False)
@@ -117,6 +123,20 @@ class CreditIn(BaseModel):
 class LoyaltyIn(BaseModel):
     visit_ref: str | None = Field(default=None, min_length=1, max_length=64)
     credit: CreditIn | None = None
+
+
+class CardSettingsIn(BaseModel):
+    enabled: bool | None = None
+    prize: str | None = Field(default=None, max_length=120)
+    clear_art: bool = False
+
+
+class CardSettingsOut(BaseModel):
+    salon_name: str
+    enabled: bool
+    prize: str | None
+    art_url: str | None
+    pending: list[OwnerRewardOut]
 
 
 class ExternalStatusIn(BaseModel):
@@ -481,3 +501,56 @@ async def update_loyalty(
     if granted:
         background.add_task(notifications.scratch_ready, booking.id)
     return {"granted": granted}
+
+
+# ---------- Tarjeta de premios: configuración desde Gestión ----------
+async def _card_settings(db: DB, salon: Salon) -> CardSettingsOut:
+    return CardSettingsOut(
+        salon_name=salon.name,
+        enabled=salon.loyalty_enabled,
+        prize=salon.loyalty_prize,
+        art_url=salon.loyalty_art_url,
+        pending=await list_pending(db, salon.id),
+    )
+
+
+@router.get(f"{API}/card", response_model=CardSettingsOut)
+async def card_settings(integration: Integration, db: DB) -> CardSettingsOut:
+    return await _card_settings(db, await db.get(Salon, integration.salon_id))
+
+
+@router.patch(f"{API}/card", response_model=CardSettingsOut)
+async def update_card_settings(
+    data: CardSettingsIn, integration: Integration, db: DB
+) -> CardSettingsOut:
+    salon = await db.get(Salon, integration.salon_id)
+    if data.enabled is not None:
+        salon.loyalty_enabled = data.enabled
+    if "prize" in data.model_fields_set:
+        salon.loyalty_prize = (data.prize or "").strip() or None
+    if data.clear_art:
+        salon.loyalty_art_url = None
+    await db.commit()
+    return await _card_settings(db, salon)
+
+
+@router.post(f"{API}/card/art", response_model=CardSettingsOut)
+async def upload_card_art(
+    integration: Integration, db: DB, file: UploadFile = File(...)
+) -> CardSettingsOut:
+    """Fondo propio de la tarjeta (17:11, con el logo en la mitad de arriba)."""
+    salon = await db.get(Salon, integration.salon_id)
+    data = await file.read(get_settings().max_upload_mb * 1024 * 1024 + 1)
+    try:
+        url = await run_in_threadpool(save_image, data, str(salon.id))
+    except InvalidImage as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
+    salon.loyalty_art_url = url
+    await db.commit()
+    return await _card_settings(db, salon)
+
+
+@router.post(f"{API}/card/rewards/{{reward_id}}/deliver", status_code=status.HTTP_204_NO_CONTENT)
+async def deliver_from_gestion(reward_id: uuid.UUID, integration: Integration, db: DB) -> Response:
+    await mark_delivered(db, integration.salon_id, reward_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

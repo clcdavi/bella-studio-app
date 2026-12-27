@@ -49,6 +49,9 @@ Base `/api/v1/integrations/gestion`, header `Authorization: Bearer bsk_…`.
 | GET | `/bookings?updated_since=&from=&to=` | Resincronizar si se perdieron webhooks |
 | POST | `/bookings/{id}/status` | `completed`, `no_show` o `cancelled` desde Gestión |
 | PUT | `/bookings/{id}/loyalty` | Tarjeta de premios: `{"visit_ref"?: "g-55", "credit"?: {"kind": "pesos"\|"percent", "amount": 300000}}` |
+| GET / PATCH | `/card` | Configuración de la tarjeta: `{"enabled"?, "prize"?, "clear_art"?}`. Devuelve también los premios por entregar |
+| POST | `/card/art` | Fondo propio (`multipart`, campo `file`) |
+| POST | `/card/rewards/{id}/deliver` | Marca un premio como entregado |
 
 Fechas con zona horaria (ISO 8601). Un bloqueo dura como máximo 7 días.
 Los bloqueos ocultan horarios en la app y la reserva valida contra ellos con lock por profesional.
