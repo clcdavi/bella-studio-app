@@ -116,13 +116,12 @@ async def scratch(salon_id: uuid.UUID, data: ScratchIn, user: CurrentUser, db: D
     )
 
 
-# ---------- Panel del salón ----------
-@router.get("/owner/salons/{salon_id}/rewards", response_model=list[OwnerRewardOut])
-async def pending_rewards(salon: OwnedSalon, db: DB) -> list[OwnerRewardOut]:
+# ---------- Panel del salón (también lo usa la API de Gestión) ----------
+async def list_pending(db: DB, salon_id: uuid.UUID) -> list[OwnerRewardOut]:
     """Premios raspados que el salón todavía no entregó."""
     rows = await db.scalars(
         select(LoyaltyVisit)
-        .where(LoyaltyVisit.salon_id == salon.id, *PENDING_REWARD)
+        .where(LoyaltyVisit.salon_id == salon_id, *PENDING_REWARD)
         .options(selectinload(LoyaltyVisit.client))
         .order_by(LoyaltyVisit.scratched_at)
         .limit(200)
@@ -139,13 +138,10 @@ async def pending_rewards(salon: OwnedSalon, db: DB) -> list[OwnerRewardOut]:
     ]
 
 
-@router.post(
-    "/owner/salons/{salon_id}/rewards/{reward_id}/deliver", status_code=status.HTTP_204_NO_CONTENT
-)
-async def deliver_reward(reward_id: uuid.UUID, salon: OwnedSalon, db: DB) -> Response:
+async def mark_delivered(db: DB, salon_id: uuid.UUID, reward_id: uuid.UUID) -> None:
     visit = await db.scalar(
         select(LoyaltyVisit)
-        .where(LoyaltyVisit.id == reward_id, LoyaltyVisit.salon_id == salon.id)
+        .where(LoyaltyVisit.id == reward_id, LoyaltyVisit.salon_id == salon_id)
         .with_for_update()
     )
     if visit is None or not visit.scratched_at or loyalty.kind_of(visit.number) == loyalty.HEART:
@@ -153,4 +149,16 @@ async def deliver_reward(reward_id: uuid.UUID, salon: OwnedSalon, db: DB) -> Res
     if visit.delivered_at is None:
         visit.delivered_at = datetime.now(UTC)
         await db.commit()
+
+
+@router.get("/owner/salons/{salon_id}/rewards", response_model=list[OwnerRewardOut])
+async def pending_rewards(salon: OwnedSalon, db: DB) -> list[OwnerRewardOut]:
+    return await list_pending(db, salon.id)
+
+
+@router.post(
+    "/owner/salons/{salon_id}/rewards/{reward_id}/deliver", status_code=status.HTTP_204_NO_CONTENT
+)
+async def deliver_reward(reward_id: uuid.UUID, salon: OwnedSalon, db: DB) -> Response:
+    await mark_delivered(db, salon.id, reward_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
