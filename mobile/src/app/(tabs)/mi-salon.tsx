@@ -8,6 +8,7 @@ import {
   Badge,
   Button,
   Card,
+  Chip,
   Divider,
   EmptyState,
   ErrorState,
@@ -25,6 +26,8 @@ import type { OwnerSalon } from '@/lib/types';
 import { useRequest } from '@/lib/use-request';
 
 export default function MySalon() {
+  const [selected, setSelected] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
   const { user } = useAuth();
   const { data, error, loading, reload, setData } = useRequest(
     () => (user ? get<OwnerSalon[]>('/owner/salons') : Promise.resolve([])),
@@ -35,12 +38,32 @@ export default function MySalon() {
   if (!user) return <EmptyState icon="storefront-outline" title="Ingresá con tu cuenta de salón" />;
   if (loading && !data) return <Loading />;
   if (error && !data) return <ErrorState message={error} onRetry={reload} />;
-  const salon = data?.[0];
-  if (!salon) return <CreateSalon onCreated={(s) => setData([s])} />;
-  return <Dashboard salon={salon} onChange={(s) => setData([s, ...(data ?? []).slice(1)])} />;
+  const salons = data ?? [];
+  const salon = salons.find((s) => s.id === selected) ?? salons[0];
+  if (!salon || adding)
+    return (
+      <CreateSalon
+        onCancel={salon ? () => setAdding(false) : undefined}
+        onCreated={(s) => {
+          setData([...salons, s]);
+          setSelected(s.id);
+          setAdding(false);
+        }}
+      />
+    );
+  return (
+    <Dashboard
+      key={salon.id}
+      salon={salon}
+      salons={salons}
+      onSelect={setSelected}
+      onAdd={() => setAdding(true)}
+      onChange={(s) => setData(salons.map((x) => (x.id === s.id ? s : x)))}
+    />
+  );
 }
 
-function CreateSalon({ onCreated }: { onCreated: (s: OwnerSalon) => void }) {
+function CreateSalon({ onCreated, onCancel }: { onCreated: (s: OwnerSalon) => void; onCancel?: () => void }) {
   const [name, setName] = useState('');
   const tabBarSpace = useTabBarSpace();
   const [loading, setLoading] = useState(false);
@@ -73,11 +96,24 @@ function CreateSalon({ onCreated }: { onCreated: (s: OwnerSalon) => void }) {
         placeholder="Ej: Bella Uñas San Fernando"
       />
       <Button title="Crear salón" disabled={name.trim().length < 2} loading={loading} onPress={create} />
+      {onCancel ? <Button title="Volver" variant="ghost" onPress={onCancel} /> : null}
     </ScrollView>
   );
 }
 
-function Dashboard({ salon, onChange }: { salon: OwnerSalon; onChange: (s: OwnerSalon) => void }) {
+function Dashboard({
+  salon,
+  salons,
+  onSelect,
+  onAdd,
+  onChange,
+}: {
+  salon: OwnerSalon;
+  salons: OwnerSalon[];
+  onSelect: (id: string) => void;
+  onAdd: () => void;
+  onChange: (s: OwnerSalon) => void;
+}) {
   const [saving, setSaving] = useState(false);
   const base = `/panel/${salon.id}` as const;
   const tabBarSpace = useTabBarSpace();
@@ -95,6 +131,17 @@ function Dashboard({ salon, onChange }: { salon: OwnerSalon; onChange: (s: Owner
 
   return (
     <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: tabBarSpace, gap: space.lg }}>
+      {salons.length > 1 ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={{ flexGrow: 0 }}
+          contentContainerStyle={{ gap: space.sm }}>
+          {salons.map((x) => (
+            <Chip key={x.id} label={x.name} selected={x.id === salon.id} onPress={() => onSelect(x.id)} />
+          ))}
+        </ScrollView>
+      ) : null}
       <Card style={{ gap: space.sm }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <Subtitle style={{ flex: 1 }}>{salon.name}</Subtitle>
@@ -105,7 +152,7 @@ function Dashboard({ salon, onChange }: { salon: OwnerSalon; onChange: (s: Owner
         </View>
         <SwitchRow
           label="Visible para clientes"
-          hint={saving ? 'Guardando…' : 'Necesitás al menos un servicio activo.'}
+          hint={saving ? 'Guardando…' : 'Necesitás un servicio y una profesional con horarios.'}
           value={salon.is_published}
           onChange={togglePublish}
         />
@@ -123,7 +170,7 @@ function Dashboard({ salon, onChange }: { salon: OwnerSalon; onChange: (s: Owner
         <MenuRow
           icon="calendar-outline"
           label="Agenda"
-          hint="Turnos del día, señas y asistencia"
+          hint="Turnos, feriados y vacaciones"
           onPress={() => router.push(`${base}/agenda`)}
         />
         <Divider />
@@ -178,6 +225,7 @@ function Dashboard({ salon, onChange }: { salon: OwnerSalon; onChange: (s: Owner
           onPress={() => router.push(`${base}/visibilidad`)}
         />
       </Card>
+      <Button title="Agregar otro salón" variant="ghost" icon="add" onPress={onAdd} />
     </ScrollView>
   );
 }

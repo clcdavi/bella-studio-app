@@ -146,7 +146,11 @@ function ServiceCard({ svc, slug, width }: { svc: PublicService; slug: string; w
         <Body style={{ fontWeight: '600' }}>{svc.name}</Body>
         <Muted>
           {formatDuration(svc.duration_minutes)}
-          {svc.deposit_cents ? ` · seña ${formatMoney(svc.deposit_cents)}` : ''}
+          {svc.deposit_cents
+            ? ` · seña ${formatMoney(svc.deposit_cents)}`
+            : svc.requires_deposit
+              ? ' · pide seña'
+              : ''}
         </Muted>
         {svc.description ? <Muted>{svc.description}</Muted> : null}
       </View>

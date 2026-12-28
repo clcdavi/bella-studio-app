@@ -19,10 +19,11 @@ import { ArchPhoto, CategoryIcon } from '@/components/photo';
 import { useTabBarSpace } from '@/components/tab-bar';
 import { font, Text } from '@/components/text';
 import { colors, radius, space } from '@/components/theme';
-import { Card, EmptyState, ErrorState, Loading, Muted, Title } from '@/components/ui';
+import { Button, Card, EmptyState, ErrorState, Loading, Muted, Title } from '@/components/ui';
 import { get } from '@/lib/api';
 import type { SalonSummary } from '@/lib/types';
-import { useRequest } from '@/lib/use-request';
+import { errMsg, notify } from '@/lib/notify';
+import { usePages } from '@/lib/use-pages';
 
 const CATEGORIES = ['uñas', 'pestañas', 'cejas', 'pelo', 'depilación', 'masajes'];
 
@@ -38,17 +39,21 @@ export default function Explore() {
   const tabBarSpace = useTabBarSpace();
   const { width } = useWindowDimensions();
 
-  const { data, error, loading, reload } = useRequest(
-    () =>
+  const { data, error, loading, reload, hasMore, loadMore, loadingMore } = usePages(
+    (offset, limit) =>
       get<SalonSummary[]>('/salons', {
         q: submittedQ,
         category: category ?? undefined,
         lat: coords?.lat,
         lng: coords?.lng,
         radius_km: coords ? 15 : undefined,
+        offset,
+        limit,
       }),
     [submittedQ, category, coords],
   );
+
+  const more = () => loadMore().catch((e) => notify('No se pudieron cargar más salones', errMsg(e)));
 
   async function toggleNearby() {
     if (coords) return setCoords(null);
@@ -130,17 +135,31 @@ export default function Explore() {
           />
         )
       ) : wide ? (
-        <View style={s.wideGrid}>
-          {salons.map((item) => (
-            <SalonCard key={item.id} salon={item} width={cardWidth} />
-          ))}
-        </View>
+        <>
+          <View style={s.wideGrid}>
+            {salons.map((item) => (
+              <SalonCard key={item.id} salon={item} width={cardWidth} />
+            ))}
+          </View>
+          {hasMore ? (
+            <Button
+              title="Ver más salones"
+              variant="secondary"
+              loading={loadingMore}
+              onPress={more}
+              style={{ alignSelf: 'center' }}
+            />
+          ) : null}
+        </>
       ) : (
         <FlatList
           horizontal
           data={salons}
           keyExtractor={(i) => i.id}
           showsHorizontalScrollIndicator={false}
+          onEndReached={more}
+          onEndReachedThreshold={2}
+          ListFooterComponent={loadingMore ? <Loading /> : undefined}
           snapToInterval={cardWidth + space.md}
           decelerationRate="fast"
           style={{ flexGrow: 0 }}

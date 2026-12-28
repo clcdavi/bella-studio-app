@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.config import get_settings
 from app.deps import DB, CurrentUser
-from app.models import PushToken, User
+from app.models import PushToken, User, UserRole
 from app.schemas import (
     DeleteAccountIn,
     ForgotPasswordIn,
@@ -47,7 +47,9 @@ async def register(data: RegisterIn, db: DB, request: Request) -> TokenOut:
         await db.commit()
     except IntegrityError:
         await db.rollback()
-        raise HTTPException(status.HTTP_409_CONFLICT, "Email ya registrado") from None
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Ese email ya tiene cuenta. Ingresá con tu contraseña"
+        ) from None
     return TokenOut(access_token=create_access_token(user.id, user.token_version))
 
 
@@ -71,6 +73,15 @@ async def login(data: LoginIn, db: DB, request: Request) -> TokenOut:
 
 @router.get("/me", response_model=UserOut)
 async def me(user: CurrentUser) -> User:
+    return user
+
+
+@router.post("/me/owner", response_model=UserOut)
+async def become_owner(user: CurrentUser, db: DB) -> User:
+    """Una clienta suma su salón con la misma cuenta. Conserva sus turnos y puede reservar."""
+    if user.role == UserRole.client:
+        user.role = UserRole.owner
+        await db.commit()
     return user
 
 

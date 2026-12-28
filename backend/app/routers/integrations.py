@@ -33,6 +33,7 @@ from app.config import get_settings
 from app.deps import DB, OwnedSalon
 from app.models import (
     ACTIVE_BOOKING_STATUSES,
+    OWN_BLOCK_PREFIX,
     Booking,
     BookingStatus,
     GestionIntegration,
@@ -229,8 +230,14 @@ async def update_integration(data: IntegrationIn, salon: OwnedSalon, db: DB) -> 
 
 @router.delete("/owner/salons/{salon_id}/gestion", status_code=status.HTTP_204_NO_CONTENT)
 async def unlink(salon: OwnedSalon, db: DB) -> Response:
-    """Desvincula y borra los bloqueos importados, para no dejar horarios congelados."""
-    await db.execute(delete(StaffBlock).where(StaffBlock.salon_id == salon.id))
+    """Desvincula y borra los bloqueos importados, para no dejar horarios congelados.
+    Los que cargó la dueña en la Agenda se conservan."""
+    await db.execute(
+        delete(StaffBlock).where(
+            StaffBlock.salon_id == salon.id,
+            ~StaffBlock.external_id.startswith(OWN_BLOCK_PREFIX),
+        )
+    )
     await db.execute(
         delete(OutboxEvent).where(
             OutboxEvent.salon_id == salon.id, OutboxEvent.delivered_at.is_(None)
@@ -341,6 +348,11 @@ async def _resolve_staff(db: DB, salon_id: uuid.UUID, data: BlockIn) -> uuid.UUI
     return found
 
 
+def _reject_own_block(external_id: str) -> None:
+    if external_id.startswith(OWN_BLOCK_PREFIX):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Id reservado para la app")
+
+
 @router.put(f"{API}/blocks/{{external_id}}", response_model=BlockOut)
 async def upsert_block(
     external_id: Annotated[str, Path(min_length=1, max_length=64)],
@@ -353,6 +365,7 @@ async def upsert_block(
     Gestión es la fuente de verdad de sus turnos: el bloqueo se guarda aunque pise un
     turno del marketplace, y esos turnos vuelven en `conflicts` para avisar al salón.
     """
+    _reject_own_block(external_id)
     salon_id = integration.salon_id
     staff_id = await _resolve_staff(db, salon_id, data)
     # Mismo orden de bloqueo que al reservar: filas de staff, por id.
@@ -399,6 +412,7 @@ async def upsert_block(
 
 @router.delete(f"{API}/blocks/{{external_id}}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_block(external_id: str, integration: Integration, db: DB) -> Response:
+    _reject_own_block(external_id)
     await db.execute(
         delete(StaffBlock).where(
             StaffBlock.salon_id == integration.salon_id, StaffBlock.external_id == external_id

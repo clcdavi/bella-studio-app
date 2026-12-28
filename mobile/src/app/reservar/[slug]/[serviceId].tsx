@@ -149,6 +149,13 @@ export default function BookScreen() {
           </View>
         </Card>
 
+        {price?.requires_deposit && !price.deposit_cents ? (
+          <Card style={s.section}>
+            <Body>Este turno pide seña para confirmarse.</Body>
+            <Muted>El salón no publica precios. Consultale el monto o miralo al reservar.</Muted>
+          </Card>
+        ) : null}
+
         {salon.staff.length > 1 ? (
           <Card style={s.section}>
             <Text style={s.label}>Profesional</Text>

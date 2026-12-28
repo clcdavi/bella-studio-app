@@ -1,12 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
-import { Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { FlatList, Linking, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 
 import { Text } from '@/components/text';
 import { colors, radius, space } from '@/components/theme';
 import { Badge, Body, Button, Card, EmptyState, ErrorState, Loading, Muted } from '@/components/ui';
-import { get, patch } from '@/lib/api';
+import { del, get, patch } from '@/lib/api';
 import {
   formatDateLong,
   formatMoney,
@@ -17,7 +17,7 @@ import {
   whatsappUrl,
 } from '@/lib/format';
 import { confirmAsync, errMsg, notify } from '@/lib/notify';
-import type { BookingDetail, BookingStatus } from '@/lib/types';
+import type { BookingDetail, BookingStatus, OwnerBlock } from '@/lib/types';
 import { useRequest } from '@/lib/use-request';
 
 const DAY_MS = 86_400_000;
@@ -45,7 +45,28 @@ export default function Agenda() {
     () => get<BookingDetail[]>(`/owner/salons/${salonId}/bookings`, dayRange(day)),
     [salonId, day],
   );
-  useFocusEffect(useCallback(() => reload(), [reload]));
+  const blocksReq = useRequest(
+    () => get<OwnerBlock[]>(`/owner/salons/${salonId}/blocks`, dayRange(day)),
+    [salonId, day],
+  );
+  const reloadBlocks = blocksReq.reload;
+  useFocusEffect(
+    useCallback(() => {
+      reload();
+      reloadBlocks();
+    }, [reload, reloadBlocks]),
+  );
+  const blocks = blocksReq.loading ? [] : (blocksReq.data ?? []);
+
+  async function freeBlock(b: OwnerBlock) {
+    if (!(await confirmAsync('Liberar horario', b.note ?? 'Vuelve a estar disponible', 'Liberar'))) return;
+    try {
+      await del(`/owner/salons/${salonId}/blocks/${b.id}`);
+    } catch (e) {
+      notify('No se pudo liberar', errMsg(e));
+    }
+    reloadBlocks();
+  }
 
   async function setStatus(b: BookingDetail, status: BookingStatus, ask?: string) {
     if (ask && !(await confirmAsync(ask, `${b.client_name ?? 'Cliente'} · ${b.service_name}`))) return;
@@ -88,9 +109,37 @@ export default function Agenda() {
           contentContainerStyle={{ padding: space.lg, gap: space.md, flexGrow: 1 }}
           data={data ?? []}
           keyExtractor={(b) => b.id}
-          refreshControl={<RefreshControl refreshing={loading && !!data} onRefresh={reload} />}
+          refreshControl={
+            <RefreshControl
+              refreshing={loading && !!data}
+              onRefresh={() => {
+                reload();
+                reloadBlocks();
+              }}
+            />
+          }
+          ListHeaderComponent={
+            <View style={{ gap: space.md }}>
+              <Button
+                title="Ocupar horario"
+                icon="add"
+                variant="secondary"
+                onPress={() => router.push(`/panel/${salonId}/ocupar?day=${day}`)}
+              />
+              {blocksReq.error ? (
+                <Muted style={{ color: colors.danger }}>No se cargaron los horarios ocupados.</Muted>
+              ) : null}
+              {blocks.map((b) => (
+                <BlockCard key={b.id} block={b} day={day} onFree={() => freeBlock(b)} />
+              ))}
+            </View>
+          }
           ListEmptyComponent={
-            loading ? <Loading /> : <EmptyState icon="cafe-outline" title="Sin turnos este día" />
+            loading ? (
+              <Loading />
+            ) : blocks.length ? undefined : (
+              <EmptyState icon="cafe-outline" title="Sin turnos este día" />
+            )
           }
           renderItem={({ item: b }) => (
             <Card style={{ gap: space.xs, opacity: b.status === 'cancelled' ? 0.5 : 1 }}>
@@ -166,6 +215,31 @@ export default function Agenda() {
         />
       )}
     </View>
+  );
+}
+
+function BlockCard({ block: b, day, onFree }: { block: OwnerBlock; day: string; onFree: () => void }) {
+  const { from, to } = dayRange(day);
+  const allDay = new Date(b.starts_at) <= new Date(from) && new Date(b.ends_at) >= new Date(to);
+  // En un bloqueo de varios días, la hora suelta confunde: se aclara la fecha.
+  const edge = (iso: string) =>
+    isoDateInTz(new Date(iso)) === day ? formatTime(iso) : `${formatDateLong(iso)} ${formatTime(iso)}`;
+  return (
+    <Card style={{ gap: space.xs, backgroundColor: colors.primarySoft }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Text style={[s.time, { flex: 1 }]}>
+          {allDay ? 'Todo el día' : `${edge(b.starts_at)}–${edge(b.ends_at)}`}
+        </Text>
+        <Badge label="Ocupado" />
+      </View>
+      <Body style={{ fontWeight: '600' }}>{b.note ?? 'Sin detalle'}</Body>
+      <Muted>{b.staff_name ?? 'Todo el salón'}</Muted>
+      {b.from_gestion ? (
+        <Muted>Cargado en Gestión. Se libera desde ahí.</Muted>
+      ) : (
+        <Button title="Liberar" variant="secondary" style={{ marginTop: space.sm }} onPress={onFree} />
+      )}
+    </Card>
   );
 }
 

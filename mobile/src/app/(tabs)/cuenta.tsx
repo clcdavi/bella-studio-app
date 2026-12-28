@@ -1,4 +1,5 @@
 import { router } from 'expo-router';
+import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
 import { Avatar } from '@/components/photo';
@@ -6,9 +7,11 @@ import { useTabBarSpace } from '@/components/tab-bar';
 import { space } from '@/components/theme';
 import { Body, Button, Card, EmptyState, Loading, Muted, Subtitle } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
+import { errMsg, notify } from '@/lib/notify';
 
 export default function Account() {
-  const { user, loading, logout } = useAuth();
+  const { user, loading, logout, becomeOwner } = useAuth();
+  const [joining, setJoining] = useState(false);
   const tabBarSpace = useTabBarSpace();
   if (loading) return <Loading />;
   if (!user)
@@ -25,6 +28,19 @@ export default function Account() {
         </View>
       </View>
     );
+
+  async function addSalon() {
+    setJoining(true);
+    try {
+      await becomeOwner();
+      router.push('/mi-salon');
+    } catch (e) {
+      notify('No se pudo continuar', errMsg(e));
+    } finally {
+      setJoining(false);
+    }
+  }
+
   return (
     <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: tabBarSpace, gap: space.lg }}>
       <Card style={{ flexDirection: 'row', alignItems: 'center', gap: space.lg }}>
@@ -36,6 +52,15 @@ export default function Account() {
           <Muted>{user.role === 'owner' ? 'Cuenta de salón' : 'Cuenta de cliente'}</Muted>
         </View>
       </Card>
+      {user.role === 'client' ? (
+        <Card style={{ gap: space.md }}>
+          <View style={{ gap: space.xs }}>
+            <Subtitle>¿Tenés un salón?</Subtitle>
+            <Muted>Sumalo con esta misma cuenta. Tus turnos quedan igual.</Muted>
+          </View>
+          <Button title="Sumar mi salón" variant="secondary" loading={joining} onPress={addSalon} />
+        </Card>
+      ) : null}
       <Button title="Cerrar sesión" variant="danger" onPress={logout} />
       <Button title="Eliminar cuenta" variant="ghost" onPress={() => router.push('/eliminar-cuenta')} />
     </ScrollView>

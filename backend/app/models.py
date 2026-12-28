@@ -429,9 +429,13 @@ class GestionIntegration(Timestamped, Base):
     last_error: Mapped[str | None] = mapped_column(Text)
 
 
+OWN_BLOCK_PREFIX = "app:"
+
+
 class StaffBlock(Timestamped, Base):
-    """Horario ocupado que viene de Gestión (turnos tomados por teléfono, en el local,
-    etc.). Sin profesional = ocupa a todo el salón."""
+    """Horario ocupado (turno por teléfono, feriado, vacaciones). Lo carga la dueña en la
+    Agenda (`external_id` con prefijo OWN_BLOCK_PREFIX) o llega de Gestión. Sin
+    profesional = ocupa a todo el salón."""
 
     __tablename__ = "staff_blocks"
 

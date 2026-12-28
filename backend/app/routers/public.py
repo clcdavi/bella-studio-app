@@ -16,8 +16,17 @@ from app.services.geo import distance_km_expr
 from app.services.pricing import deposit_cents_for, price_cents_for
 from app.services.visibility import public_salon, visible
 
+# Buscar sin distinguir mayúsculas ni acentos: "unas" encuentra "Uñas".
+_ACCENTS, _PLAIN = "áéíóúüñÁÉÍÓÚÜÑ", "aeiouunaeiouun"
+_PLAIN_TABLE = str.maketrans(_ACCENTS, _PLAIN)
+
 router = APIRouter(prefix="/salons", tags=["público"])
 MAX_DAYS_AHEAD = 366
+
+
+def _matches(col, text: str):
+    plain = func.lower(func.translate(col, _ACCENTS, _PLAIN))
+    return plain.contains(text.translate(_PLAIN_TABLE).lower(), autoescape=True)
 
 
 async def load_public_salon(db: DB, slug: str) -> Salon:
@@ -50,7 +59,7 @@ def _check_date(day: date) -> None:
 @router.get("", response_model=list[PublicSalonSummary])
 async def list_salons(
     db: DB,
-    q: str | None = Query(default=None, max_length=80, description="Nombre o servicio"),
+    q: str | None = Query(default=None, max_length=80, description="Nombre, servicio o categoría"),
     city: str | None = None,
     category: str | None = None,
     lat: float | None = Query(default=None, ge=-90, le=90),
@@ -60,12 +69,14 @@ async def list_salons(
     offset: int = Query(default=0, ge=0),
 ) -> list[PublicSalonSummary]:
     stmt = select(Salon).where(Salon.is_published.is_(True))
-    if q:
-        like = f"%{q}%"
+    if q and (text := q.strip()):
         stmt = stmt.where(
             or_(
-                Salon.name.ilike(like),
-                Salon.services.any((Service.name.ilike(like)) & Service.is_active.is_(True)),
+                _matches(Salon.name, text),
+                Salon.services.any(
+                    or_(_matches(Service.name, text), _matches(Service.category, text))
+                    & Service.is_active.is_(True)
+                ),
             )
         )
     if city:
@@ -84,10 +95,10 @@ async def list_salons(
             stmt.add_columns(dist)
             .where(Salon.latitude.is_not(None), Salon.longitude.is_not(None))
             .where(dist <= radius_km)
-            .order_by(dist)
+            .order_by(dist, Salon.id)
         )
     else:
-        stmt = stmt.order_by(Salon.name)
+        stmt = stmt.order_by(Salon.name, Salon.id)  # el id evita repetir o saltear al paginar
     rows = (await db.execute(stmt.limit(limit).offset(offset))).all()
 
     out = []
@@ -167,6 +178,7 @@ async def get_availability(
         day = first + timedelta(days=i)
         slots = await available_slots(db, salon, service, day, staff_id)
         price = price_cents_for(service, salon.promotions, day)
+        deposit = deposit_cents_for(salon, service, price)
         out.append(
             DayAvailability(
                 date=day,
@@ -175,7 +187,8 @@ async def get_availability(
                 list_price_cents=(
                     service.price_cents if show_prices and price < service.price_cents else None
                 ),
-                deposit_cents=deposit_cents_for(salon, service, price) if show_prices else None,
+                deposit_cents=deposit if show_prices else None,
+                requires_deposit=deposit > 0,
             )
         )
     return out
