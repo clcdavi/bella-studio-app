@@ -1,10 +1,18 @@
 import uuid
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    field_validator,
+    model_validator,
+)
 
-from app.models import VISIBILITY_FIELDS, BookingStatus, UserRole
+from app.models import VISIBILITY_FIELDS, BookingStatus, SubscriptionStatus, UserRole
 
 
 class ORM(BaseModel):
@@ -257,6 +265,8 @@ class PublicService(BaseModel):
     price_cents: int | None  # con promo aplicada; None si el salón oculta precios
     list_price_cents: int | None = None  # precio sin promo, solo si hay descuento
     deposit_cents: int | None
+    # Se informa aunque el salón oculte precios, para que la seña no sorprenda al reservar.
+    requires_deposit: bool = False
     photos: list[str]
 
 
@@ -307,6 +317,7 @@ class DayAvailability(BaseModel):
     price_cents: int | None = None
     list_price_cents: int | None = None
     deposit_cents: int | None = None
+    requires_deposit: bool = False
 
 
 class BookingIn(BaseModel):
@@ -381,6 +392,51 @@ class BookingDetailOut(BookingOut):
 
 class BookingStatusIn(BaseModel):
     status: BookingStatus
+
+
+# ---------- Suscripción del salón ----------
+class SubscribeIn(BaseModel):
+    # Tiene que ser el de la cuenta de Mercado Pago que paga: si no coincide, la rechazan.
+    payer_email: EmailStr
+
+
+class SubscriptionOut(BaseModel):
+    enabled: bool
+    price_cents: int | None
+    trial_days: int
+    status: SubscriptionStatus = SubscriptionStatus.trial
+    trial_ends_at: datetime | None = None  # None = la prueba empieza al publicar
+    paid_until: datetime | None = None
+    access_until: datetime | None = None
+    expired: bool = False
+
+
+# ---------- Horarios ocupados ----------
+class OwnerBlockIn(BaseModel):
+    """Turno por teléfono, feriado o vacaciones. Sin profesional = todo el salón."""
+
+    staff_id: uuid.UUID | None = None
+    starts_at: AwareDatetime
+    ends_at: AwareDatetime
+    note: str | None = Field(default=None, max_length=200)
+
+    @model_validator(mode="after")
+    def _range(self) -> "OwnerBlockIn":
+        if self.ends_at <= self.starts_at:
+            raise ValueError("El fin debe ser posterior al inicio")
+        if self.ends_at - self.starts_at > timedelta(days=366):
+            raise ValueError("Máximo un año")
+        return self
+
+
+class OwnerBlockOut(BaseModel):
+    id: uuid.UUID
+    staff_id: uuid.UUID | None
+    staff_name: str | None
+    starts_at: datetime
+    ends_at: datetime
+    note: str | None
+    from_gestion: bool  # se administra desde Gestión, acá solo se muestra
 
 
 # ---------- Tarjeta de premios ----------

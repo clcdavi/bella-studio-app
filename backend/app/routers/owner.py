@@ -3,7 +3,7 @@
 import re
 import unicodedata
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 
 from fastapi import (
     APIRouter,
@@ -15,13 +15,15 @@ from fastapi import (
     UploadFile,
     status,
 )
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import selectinload
 from starlette.concurrency import run_in_threadpool
 
 from app.config import get_settings
 from app.deps import DB, CurrentOwner, OwnedSalon
 from app.models import (
+    ACTIVE_BOOKING_STATUSES,
+    OWN_BLOCK_PREFIX,
     Booking,
     BookingStatus,
     Promotion,
@@ -29,6 +31,7 @@ from app.models import (
     Service,
     ServicePhoto,
     Staff,
+    StaffBlock,
     StaffSchedule,
 )
 from app.routers.bookings import DETAIL_LOAD
@@ -36,6 +39,8 @@ from app.schemas import (
     BookingDetailOut,
     BookingOut,
     BookingStatusIn,
+    OwnerBlockIn,
+    OwnerBlockOut,
     PhotoIn,
     PhotoOut,
     PromotionIn,
@@ -52,7 +57,8 @@ from app.schemas import (
     VisibilityIn,
 )
 from app.services import bookings as booking_rules
-from app.services import gestion, loyalty, notifications
+from app.services import gestion, loyalty, notifications, subscriptions
+from app.services.availability import active_booking_clause
 from app.services.media import InvalidImage, save_image
 
 router = APIRouter(prefix="/owner", tags=["panel dueño"])
@@ -97,20 +103,43 @@ async def get_my_salon(salon: OwnedSalon) -> Salon:
     return salon
 
 
+async def _check_publishable(db: DB, salon: Salon) -> None:
+    """Un salón publicado tiene que poder recibir al menos un turno."""
+    has_service = await db.scalar(
+        select(Service.id).where(Service.salon_id == salon.id, Service.is_active.is_(True)).limit(1)
+    )
+    if not has_service:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Cargá al menos un servicio activo antes de publicar",
+        )
+    can_attend = await db.scalar(
+        select(Staff.id)
+        .where(
+            Staff.salon_id == salon.id,
+            Staff.is_active.is_(True),
+            Staff.schedule.any(),
+            Staff.services.any(Service.is_active.is_(True)),
+        )
+        .limit(1)
+    )
+    if not can_attend:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Cargá en Equipo al menos una profesional con horarios y servicios",
+        )
+
+
 @router.patch("/salons/{salon_id}", response_model=SalonOwnerOut)
 async def update_salon(data: SalonUpdate, salon: OwnedSalon, db: DB) -> Salon:
     changes = data.model_dump(exclude_unset=True)
     if changes.get("is_published"):
-        has_service = await db.scalar(
-            select(Service.id).where(Service.salon_id == salon.id, Service.is_active.is_(True))
-        )
-        if not has_service:
-            raise HTTPException(
-                status.HTTP_422_UNPROCESSABLE_CONTENT,
-                "Cargá al menos un servicio activo antes de publicar",
-            )
+        await _check_publishable(db, salon)
     for key, value in changes.items():
         setattr(salon, key, value)
+    if salon.is_published:
+        await db.flush()
+        await subscriptions.start_trials(db, salon.id)
     await db.commit()
     return salon
 
@@ -459,3 +488,104 @@ async def set_booking_status(
     elif data.status == BookingStatus.cancelled:
         background.add_task(notifications.booking_cancelled, booking.id, False)
     return booking
+
+
+# ---------- Horarios ocupados ----------
+def _block_out(block: StaffBlock, staff_name: str | None) -> OwnerBlockOut:
+    return OwnerBlockOut(
+        id=block.id,
+        staff_id=block.staff_id,
+        staff_name=staff_name,
+        starts_at=block.starts_at,
+        ends_at=block.ends_at,
+        note=block.note,
+        from_gestion=not block.external_id.startswith(OWN_BLOCK_PREFIX),
+    )
+
+
+@router.get("/salons/{salon_id}/blocks", response_model=list[OwnerBlockOut])
+async def list_blocks(
+    salon: OwnedSalon,
+    db: DB,
+    date_from: datetime = Query(alias="from"),
+    date_to: datetime = Query(alias="to"),
+) -> list[OwnerBlockOut]:
+    rows = await db.execute(
+        select(StaffBlock, Staff.name)
+        .outerjoin(Staff, Staff.id == StaffBlock.staff_id)
+        .where(
+            StaffBlock.salon_id == salon.id,
+            StaffBlock.starts_at < date_to,
+            StaffBlock.ends_at > date_from,
+        )
+        .order_by(StaffBlock.starts_at, StaffBlock.id)
+        .limit(500)
+    )
+    return [_block_out(block, name) for block, name in rows]
+
+
+@router.post(
+    "/salons/{salon_id}/blocks", response_model=OwnerBlockOut, status_code=status.HTTP_201_CREATED
+)
+async def create_block(data: OwnerBlockIn, salon: OwnedSalon, db: DB) -> OwnerBlockOut:
+    """Ocupa un horario: turno por teléfono, feriado o vacaciones."""
+    # Mismo orden de bloqueo que al reservar y al recibir bloqueos de Gestión.
+    lock = select(Staff).where(Staff.salon_id == salon.id).order_by(Staff.id).with_for_update()
+    if data.staff_id:
+        lock = lock.where(Staff.id == data.staff_id)
+    staff = list(await db.scalars(lock))
+    if data.staff_id and not staff:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Profesional inválida")
+
+    starts_at, ends_at = data.starts_at.astimezone(UTC), data.ends_at.astimezone(UTC)
+    bookings = select(Booking.id).where(
+        Booking.salon_id == salon.id,
+        Booking.status.in_(ACTIVE_BOOKING_STATUSES),
+        active_booking_clause(datetime.now(UTC)),
+        Booking.starts_at < ends_at,
+        Booking.ends_at > starts_at,
+    )
+    blocks = select(StaffBlock.id).where(
+        StaffBlock.salon_id == salon.id,
+        StaffBlock.starts_at < ends_at,
+        StaffBlock.ends_at > starts_at,
+    )
+    if data.staff_id:
+        bookings = bookings.where(Booking.staff_id == data.staff_id)
+        blocks = blocks.where(
+            or_(StaffBlock.staff_id == data.staff_id, StaffBlock.staff_id.is_(None))
+        )
+    if await db.scalar(bookings.limit(1)):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Hay turnos reservados en ese horario. Cancelalos primero o elegí otro",
+        )
+    if await db.scalar(blocks.limit(1)):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Ese horario ya está ocupado en la Agenda")
+
+    block = StaffBlock(
+        salon_id=salon.id,
+        staff_id=data.staff_id,
+        external_id=f"{OWN_BLOCK_PREFIX}{uuid.uuid4().hex}",
+        starts_at=starts_at,
+        ends_at=ends_at,
+        note=(data.note or "").strip() or None,
+    )
+    db.add(block)
+    name = staff[0].name if data.staff_id else None
+    await db.commit()
+    return _block_out(block, name)
+
+
+@router.delete("/salons/{salon_id}/blocks/{block_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_block(block_id: uuid.UUID, salon: OwnedSalon, db: DB) -> Response:
+    block = await db.scalar(
+        select(StaffBlock).where(StaffBlock.id == block_id, StaffBlock.salon_id == salon.id)
+    )
+    if block is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Horario no encontrado")
+    if not block.external_id.startswith(OWN_BLOCK_PREFIX):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Este horario se libera desde Gestión")
+    await db.delete(block)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

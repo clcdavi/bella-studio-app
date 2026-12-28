@@ -5,28 +5,10 @@ import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
 import { space } from '@/components/theme';
 import { Button, Chip, ErrorState, Field, Loading, Muted, SwitchRow } from '@/components/ui';
 import { del, get, post, put } from '@/lib/api';
-import { WEEKDAYS } from '@/lib/format';
+import { parseDate, showDate, WEEKDAYS } from '@/lib/format';
 import { confirmAsync, errMsg, notify } from '@/lib/notify';
 import type { OwnerService, Promotion } from '@/lib/types';
 import { useRequest } from '@/lib/use-request';
-
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-
-/** "25/12/2026" o "2026-12-25" → "2026-12-25". */
-function parseDate(v: string): string | null | undefined {
-  const t = v.trim();
-  if (!t) return null;
-  if (DATE_RE.test(t)) return t;
-  const m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-  if (!m) return undefined;
-  return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
-}
-
-function showDate(d: string | null) {
-  if (!d) return '';
-  const [y, m, day] = d.split('-');
-  return `${day}/${m}/${y}`;
-}
 
 export default function PromoEditor() {
   const { salonId, id } = useLocalSearchParams<{ salonId: string; id?: string }>();

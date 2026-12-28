@@ -55,7 +55,7 @@ Base `/api/v1/integrations/gestion`, header `Authorization: Bearer bsk_…`.
 
 Fechas con zona horaria (ISO 8601). Un bloqueo dura como máximo 7 días.
 Los bloqueos ocultan horarios en la app y la reserva valida contra ellos con lock por profesional.
-Desvincular borra los bloqueos importados.
+Desvincular borra los bloqueos importados. Los que la dueña carga en la Agenda de la app se conservan, no se envían a Gestión y usan el prefijo reservado `app:` (un `external_id` así devuelve 422).
 
 ## Tarjeta de premios
 

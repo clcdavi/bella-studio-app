@@ -10,7 +10,7 @@ from sqlalchemy import select, update
 from app.config import get_settings
 from app.db import SessionLocal
 from app.models import Booking, BookingStatus
-from app.services import gestion, notifications, ratelimit
+from app.services import gestion, notifications, ratelimit, subscriptions
 
 log = logging.getLogger("jobs")
 INTERVAL_SECONDS = 60
@@ -61,12 +61,23 @@ async def send_reminders() -> int:
     return len(rows)
 
 
+async def subscriptions_tick() -> None:
+    async with SessionLocal() as db:
+        await subscriptions.start_trials(db)
+        await db.commit()
+        await subscriptions.sync_stale(db)
+        reminders = await subscriptions.take_reminders(db)
+    for owner_id, salon_name, ends_at in reminders:
+        await notifications.subscription_ending(owner_id, salon_name, ends_at)
+
+
 async def run_once() -> None:
     released = await release_expired_holds()
     reminded = await send_reminders()
     delivered = await gestion.deliver_pending()
     async with SessionLocal() as db:
         await ratelimit.purge_expired(db)
+    await subscriptions_tick()
     if released or reminded or delivered:
         log.info(
             "reservas liberadas=%s recordatorios=%s webhooks=%s", released, reminded, delivered

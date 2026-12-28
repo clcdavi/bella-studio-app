@@ -101,3 +101,50 @@ async def test_unpublished_salon_hidden(client, salon):
     sid, slug = salon["salon"]["id"], salon["salon"]["slug"]
     await client.patch(f"/owner/salons/{sid}", json={"is_published": False}, headers=salon["owner"])
     assert (await client.get(f"/salons/{slug}")).status_code == 404
+
+
+async def test_cannot_publish_without_bookable_staff(client, salon):
+    sid, h = salon["salon"]["id"], salon["owner"]
+    await client.patch(f"/owner/salons/{sid}", json={"is_published": False}, headers=h)
+    url = f"/owner/salons/{sid}/staff/{salon['staff']['id']}"
+    ok = {
+        "name": "Ana",
+        "service_ids": [salon["service"]["id"]],
+        "schedule": [{"weekday": 0, "start_time": "09:00", "end_time": "13:00"}],
+    }
+    for broken in ({"is_active": False}, {"schedule": []}, {"service_ids": []}):
+        assert (await client.put(url, json=ok | broken, headers=h)).status_code == 200
+        r = await client.patch(f"/owner/salons/{sid}", json={"is_published": True}, headers=h)
+        assert r.status_code == 422, broken
+    await client.put(url, json=ok, headers=h)
+    r = await client.patch(f"/owner/salons/{sid}", json={"is_published": True}, headers=h)
+    assert r.status_code == 200
+
+
+async def test_hidden_prices_still_announce_deposit(client, salon):
+    sid, slug, svc = salon["salon"]["id"], salon["salon"]["slug"], salon["service"]["id"]
+    availability = f"/salons/{slug}/services/{svc}/availability"
+    assert (await client.get(f"/salons/{slug}")).json()["services"][0]["requires_deposit"] is False
+    await client.patch(
+        f"/owner/salons/{sid}", json={"default_deposit_percent": 30}, headers=salon["owner"]
+    )
+    await client.put(
+        f"/owner/salons/{sid}/visibility", json={"prices": False}, headers=salon["owner"]
+    )
+    for item in (
+        (await client.get(f"/salons/{slug}")).json()["services"][0],
+        (await client.get(availability)).json()[0],
+    ):
+        assert (item["price_cents"], item["deposit_cents"]) == (None, None)
+        assert item["requires_deposit"] is True
+
+
+async def test_client_becomes_owner_with_same_account(client, salon):
+    cli = await register(client, "cli@test.com")
+    r = await client.post("/auth/me/owner", headers=cli)
+    assert (r.status_code, r.json()["role"]) == (200, "owner")
+    r = await client.post("/owner/salons", json={"name": "Mi salón"}, headers=cli)
+    assert r.status_code == 201
+    r = await client.get(f"/owner/salons/{salon['salon']['id']}", headers=cli)
+    assert r.status_code == 404  # sigue sin acceso a salones ajenos
+    assert (await client.post("/auth/me/owner")).status_code == 401

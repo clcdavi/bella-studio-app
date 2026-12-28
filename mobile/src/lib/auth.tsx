@@ -21,6 +21,8 @@ interface AuthState {
     phone?: string;
     role: Role;
   }) => Promise<void>;
+  /** Suma el panel de salón a una cuenta de clienta. */
+  becomeOwner: () => Promise<void>;
   logout: () => Promise<void>;
   resetPassword: (email: string, code: string, password: string) => Promise<void>;
   deleteAccount: (password: string) => Promise<void>;
@@ -140,6 +142,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           password,
         });
         await startSession(access_token);
+      },
+      becomeOwner: async () => {
+        const me = await post<User>('/auth/me/owner');
+        await setItem(USER_KEY, JSON.stringify(me));
+        setUser(me);
       },
       deleteAccount: async (password) => {
         await api('DELETE', '/auth/me', { body: { password } });

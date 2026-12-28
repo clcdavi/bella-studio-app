@@ -47,6 +47,15 @@ class Settings(BaseSettings):
     mp_marketplace_fee_percent: float = 0.0
     mp_api_url: str = "https://api.mercadopago.com"
     mp_auth_url: str = "https://auth.mercadopago.com/authorization"
+    # Suscripción mensual fija por salón. Se activa al cargar precio y token: el cobro va a la
+    # cuenta de Mercado Pago de la plataforma, no a la del salón.
+    subscription_price_cents: int = 0
+    subscription_trial_days: int = 30
+    # Con la suscripción activa, días que el salón sigue visible si un cobro se demora o falla.
+    subscription_grace_days: int = 7
+    mp_platform_access_token: str = ""
+    # Web de la app, para volver después de suscribirse.
+    web_base_url: str = "http://localhost:8081"
     # Notificaciones push (Expo). Vacío = no se envían.
     expo_push_url: str = "https://exp.host/--/api/v2/push/send"
     push_enabled: bool = True
@@ -66,6 +75,10 @@ class Settings(BaseSettings):
     @property
     def mail_enabled(self) -> bool:
         return bool(self.smtp_host and self.mail_from)
+
+    @property
+    def subscriptions_enabled(self) -> bool:
+        return bool(self.subscription_price_cents > 0 and self.mp_platform_access_token)
 
     @property
     def mp_enabled(self) -> bool:

@@ -96,3 +96,21 @@ export function whatsappUrl(phone: string, text?: string): string {
   const q = text ? `?text=${encodeURIComponent(text)}` : '';
   return `https://wa.me/${digits}${q}`;
 }
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** "25/12/2026" o "2026-12-25" → "2026-12-25". */
+export function parseDate(v: string): string | null | undefined {
+  const t = v.trim();
+  if (!t) return null;
+  if (DATE_RE.test(t)) return t;
+  const m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!m) return undefined;
+  return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+}
+
+export function showDate(d: string | null) {
+  if (!d) return '';
+  const [y, m, day] = d.split('-');
+  return `${day}/${m}/${y}`;
+}

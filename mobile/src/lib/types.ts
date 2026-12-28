@@ -31,6 +31,8 @@ export interface PublicService {
   /** Precio sin promo; solo viene si hay descuento. */
   list_price_cents: number | null;
   deposit_cents: number | null;
+  /** Viene aunque el salón oculte precios. */
+  requires_deposit: boolean;
   photos: string[];
 }
 
@@ -75,6 +77,7 @@ export interface DayAvailability {
   price_cents: number | null;
   list_price_cents: number | null;
   deposit_cents: number | null;
+  requires_deposit: boolean;
 }
 
 export interface Slot {
@@ -176,6 +179,30 @@ export interface OwnerStaff {
   external_ref: string | null;
   service_ids: string[];
   schedule: ScheduleBlock[];
+}
+
+export interface Subscription {
+  /** false = la plataforma todavía no cobra: publicar es gratis. */
+  enabled: boolean;
+  price_cents: number | null;
+  trial_days: number;
+  status: 'trial' | 'pending' | 'active' | 'paused' | 'cancelled';
+  /** null = la prueba empieza al publicar. */
+  trial_ends_at: string | null;
+  paid_until: string | null;
+  access_until: string | null;
+  expired: boolean;
+}
+
+/** Turno por teléfono, feriado o vacaciones. Sin profesional = todo el salón. */
+export interface OwnerBlock {
+  id: string;
+  staff_id: string | null;
+  staff_name: string | null;
+  starts_at: string;
+  ends_at: string;
+  note: string | null;
+  from_gestion: boolean;
 }
 
 // ---------- Tarjeta de premios ----------

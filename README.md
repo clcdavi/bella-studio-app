@@ -44,10 +44,13 @@ Tests (necesitan Postgres con base `bella_test`):
 - **Seña**: turno queda `pending_deposit` y bloquea el horario `DEPOSIT_HOLD_MINUTES` (30). Sin pago, se libera. Sin Mercado Pago vinculado se coordina a mano y dura `MANUAL_DEPOSIT_HOLD_HOURS` (24, nunca más allá del turno).
 - **Mercado Pago (marketplace)**: cada salón vincula su cuenta por OAuth; la seña va directo al salón (comisión opcional `MP_MARKETPLACE_FEE_PERCENT`). Webhook con firma HMAC confirma el turno. Pago tardío con horario tomado → `refund_needed`. Cancelar un turno con seña paga también lo marca y avisa al salón; la devolución se hace desde Mercado Pago. Tokens cifrados en base. Sin cuenta vinculada: el dueño confirma la seña a mano.
 - **Promos**: el descuento se aplica solo al precio, según la fecha y el día de la semana **del turno**. Cada salón configura en Panel → Promos: %, servicio, fechas, días y si descuenta solo o es un aviso. Con varias, gana la mayor; no se acumulan.
+- **Horarios ocupados**: la dueña carga en Agenda → Ocupar horario los turnos por teléfono, feriados y vacaciones, de una profesional o de todo el salón. Se guardan junto a los que manda Gestión, pero cada lado libera solo los suyos. No se envían a Gestión.
+- **Publicar**: exige un servicio activo y una profesional activa con horarios que lo haga.
 - **Límites**: intentos de login y registro (tabla `rate_limits`), 3 señas pendientes y 8 turnos activos por clienta.
 - **Recuperar contraseña**: código de 6 números por email (15 min, 5 intentos, un solo uso). Cambiarla cierra las demás sesiones. Necesita SMTP (ver abajo).
 - **Eliminar cuenta**: desde Cuenta o `https://<web>/eliminar-cuenta` (enlace que piden las tiendas). La fila queda anónima para no borrar turnos y pagos del salón. Cancela los turnos futuros; la seña se devuelve solo si está en plazo. Una dueña con turnos de clientas por atender no puede eliminarla; si no los hay, el salón se despublica y se borran contacto, fotos, promos y vínculos.
 - **Visibilidad por campo**: dueño elige mostrar teléfono, WhatsApp, email, Instagram, dirección, precios, staff. Con la dirección oculta, la distancia es aproximada (~1 km).
+- **Seña con precios ocultos**: la app avisa que el turno pide seña (`requires_deposit`) sin mostrar el monto, porque permitiría deducir el precio.
 - **Montos** en centavos ARS (enteros). **Horarios** en `timestamptz`; agenda semanal en hora local del salón (`America/Argentina/Buenos_Aires`).
 - **Cercanía**: Haversine en SQL. Migrar a PostGIS con volumen.
 
@@ -60,6 +63,20 @@ Tests (necesitan Postgres con base `bella_test`):
 5. Notificaciones push (nuevo turno, confirmación, cancelación, recordatorio 24 h) y archivos de deploy. ✅ Deploy beta pendiente.
 6. Integración Gestión por API (hecho, ver [docs/integracion-gestion.md](docs/integracion-gestion.md)).
 7. Tarjeta de premios virtual: un círculo para raspar por turno realizado. ✅
+
+## Activar suscripción de salones
+
+Abono mensual fijo por salón, con prueba gratis. Apagada por defecto: sin precio o sin token, publicar es gratis.
+
+1. En la aplicación de Mercado Pago, activar los webhooks *Planes y suscripciones* y *Pagos* → `https://<api>/api/v1/payments/mp/webhook`. La clave secreta va en `MP_WEBHOOK_SECRET`.
+2. Cargar en `infra/.env` `SUBSCRIPTION_PRICE_CENTS` (centavos), `SUBSCRIPTION_TRIAL_DAYS` y `MP_PLATFORM_ACCESS_TOKEN`. Recrear `api` y `worker`.
+
+- La prueba empieza al publicar por primera vez. Los salones ya publicados la empiezan al activar.
+- Si se suscribe durante la prueba, el primer cobro es al terminarla.
+- Vencido el acceso, el salón deja de verse y de recibir turnos. Conserva panel, agenda y datos.
+- Con la suscripción activa hay `SUBSCRIPTION_GRACE_DAYS` de gracia para reintentos de cobro. Al cancelar, se ve hasta el fin de lo pagado.
+- Cambiar el precio vale para altas nuevas; las suscripciones activas siguen con el anterior.
+- El alta se ofrece solo en la web: las tiendas exigen su propio medio de pago para suscripciones vendidas dentro de la app.
 
 ## Activar emails
 

@@ -17,6 +17,7 @@ def public_salon(salon: Salon, today: date) -> PublicSalon:
     # fecha del turno y se ven al elegirla.
     everyday = [p for p in salon.promotions if not p.weekdays]
     prices = {s.id: price_cents_for(s, everyday, today) for s in salon.services}
+    deposits = {s.id: deposit_cents_for(salon, s, prices[s.id]) for s in salon.services}
     services = [
         PublicService(
             id=s.id,
@@ -28,7 +29,8 @@ def public_salon(salon: Salon, today: date) -> PublicSalon:
             list_price_cents=(
                 s.price_cents if show_prices and prices[s.id] < s.price_cents else None
             ),
-            deposit_cents=deposit_cents_for(salon, s, prices[s.id]) if show_prices else None,
+            deposit_cents=deposits[s.id] if show_prices else None,
+            requires_deposit=deposits[s.id] > 0,
             photos=[p.url for p in s.photos],
         )
         for s in salon.services

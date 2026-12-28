@@ -9,7 +9,7 @@ import hmac
 import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 import httpx
 import jwt
@@ -220,3 +220,75 @@ def valid_signature(
     manifest += f"ts:{ts};"
     computed = hmac.new(secret.encode(), manifest.encode(), hashlib.sha256).hexdigest()
     return hmac.compare_digest(computed, received)
+
+
+# ---------- Suscripciones (cobra la plataforma, con su propio token) ----------
+CANCELLED = ("canceled", "cancelled")  # la documentación usa las dos formas
+
+
+def _platform_headers() -> dict[str, str]:
+    token = get_settings().mp_platform_access_token
+    if not token:
+        raise MercadoPagoError("Falta el token de la plataforma")
+    return {"Authorization": f"Bearer {token}"}
+
+
+async def create_subscription(
+    salon_id: str, title: str, payer_email: str, price_cents: int, starts_at: datetime | None
+) -> dict[str, Any]:
+    """Alta sin plan asociado, con pago pendiente: el salón elige el medio en `init_point`."""
+    s = get_settings()
+    recurring: dict[str, Any] = {
+        "frequency": 1,
+        "frequency_type": "months",
+        "transaction_amount": round(price_cents / 100, 2),
+        "currency_id": s.currency,
+    }
+    if starts_at:  # el primer cobro espera al fin de la prueba gratis
+        stamp = starts_at.astimezone(UTC).isoformat(timespec="milliseconds")
+        recurring["start_date"] = stamp.replace("+00:00", "Z")
+    r = await _request(
+        "POST",
+        "/preapproval",
+        json={
+            "reason": title[:250],
+            "external_reference": salon_id,
+            "payer_email": payer_email,
+            "auto_recurring": recurring,
+            "back_url": f"{s.web_base_url.rstrip('/')}/mi-salon",
+            "status": "pending",
+        },
+        headers=_platform_headers(),
+    )
+    if r.status_code >= 400:
+        raise MercadoPagoError(f"No se pudo crear la suscripción ({r.status_code})")
+    data = r.json()
+    if not data.get("id") or not data.get("init_point"):
+        raise MercadoPagoError("Mercado Pago no devolvió el enlace de pago")
+    return data
+
+
+async def _platform_get(path: str) -> dict[str, Any]:
+    r = await _request("GET", path, headers=_platform_headers())
+    if r.status_code >= 400:
+        raise MercadoPagoError(f"No se pudo leer {path.split('/')[1]} ({r.status_code})")
+    return r.json()
+
+
+async def get_subscription(preapproval_id: str) -> dict[str, Any]:
+    return await _platform_get(f"/preapproval/{quote(preapproval_id, safe='')}")
+
+
+async def get_subscription_charge(charge_id: str) -> dict[str, Any]:
+    return await _platform_get(f"/authorized_payments/{quote(charge_id, safe='')}")
+
+
+async def cancel_subscription(preapproval_id: str) -> None:
+    path = f"/preapproval/{quote(preapproval_id, safe='')}"
+    for word in CANCELLED:
+        r = await _request("PUT", path, json={"status": word}, headers=_platform_headers())
+        if r.status_code < 400:
+            return
+    # Cancelar dos veces da error: vale si ya estaba cancelada.
+    if (await get_subscription(preapproval_id)).get("status") not in CANCELLED:
+        raise MercadoPagoError(f"No se pudo cancelar la suscripción ({r.status_code})")
