@@ -90,6 +90,12 @@ class User(Timestamped, Base):
     salons: Mapped[list["Salon"]] = relationship(back_populates="owner")
 
 
+class ReviewStatus(enum.StrEnum):
+    pending = "pending"  # espera aprobación
+    approved = "approved"
+    suspended = "suspended"  # lo sacó administración; la dueña no puede revertirlo
+
+
 class Salon(Timestamped, Base):
     __tablename__ = "salons"
 
@@ -117,6 +123,16 @@ class Salon(Timestamped, Base):
     default_deposit_percent: Mapped[int] = mapped_column(SmallInteger, default=0)
     cancellation_hours: Mapped[int] = mapped_column(SmallInteger, default=24)
     is_published: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    # Decisión de administración, aparte de `is_published`, que maneja la dueña.
+    review_status: Mapped[ReviewStatus] = mapped_column(
+        Enum(ReviewStatus, name="salon_review_status"),
+        default=ReviewStatus.approved,
+        server_default=ReviewStatus.approved.value,
+        index=True,
+    )
+    review_note: Mapped[str | None] = mapped_column(String(300))  # motivo, lo ve la dueña
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reviewed_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     # Tarjeta de premios virtual: cada turno realizado habilita un círculo para raspar.
     loyalty_enabled: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false")

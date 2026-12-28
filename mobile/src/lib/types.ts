@@ -120,6 +120,28 @@ export interface BookingDetail extends Booking {
 // ---------- Panel del dueño ----------
 export type VisibilityField = 'phone' | 'whatsapp' | 'email' | 'instagram' | 'address' | 'prices' | 'staff';
 
+export type ReviewStatus = 'pending' | 'approved' | 'suspended';
+
+export interface AdminSalon {
+  id: string;
+  slug: string;
+  name: string;
+  city: string | null;
+  address: string | null;
+  cover_url: string | null;
+  is_published: boolean;
+  review_status: ReviewStatus;
+  review_note: string | null;
+  created_at: string;
+  owner_name: string;
+  owner_email: string;
+  owner_phone: string | null;
+  active_services: number;
+  upcoming_bookings: number;
+  subscription_status: Subscription['status'] | null;
+  access_until: string | null;
+}
+
 export interface OwnerSalon {
   id: string;
   slug: string;
@@ -141,6 +163,8 @@ export interface OwnerSalon {
   timezone: string;
   visibility: Record<VisibilityField, boolean>;
   is_published: boolean;
+  review_status: ReviewStatus;
+  review_note: string | null;
   loyalty_enabled: boolean;
   loyalty_prize: string | null;
   loyalty_art_url: string | null;

@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, status
 
 from app.config import get_settings
 from app.deps import DB, OwnedSalon
-from app.models import Salon, SalonSubscription, SubscriptionStatus
+from app.models import ReviewStatus, Salon, SalonSubscription, SubscriptionStatus
 from app.schemas import SubscribeIn, SubscriptionOut
 from app.services import mercadopago as mp
 from app.services import subscriptions
@@ -52,6 +52,8 @@ async def subscribe(data: SubscribeIn, salon: OwnedSalon, db: DB) -> dict[str, s
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE, "La suscripción todavía no está disponible"
         )
+    if salon.review_status == ReviewStatus.suspended:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Tu salón está suspendido")
     try:
         url = await subscriptions.subscribe(db, salon, data.payer_email)
     except subscriptions.AlreadyActive:

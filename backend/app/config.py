@@ -47,6 +47,8 @@ class Settings(BaseSettings):
     mp_marketplace_fee_percent: float = 0.0
     mp_api_url: str = "https://api.mercadopago.com"
     mp_auth_url: str = "https://auth.mercadopago.com/authorization"
+    # True = un salón nuevo no se ve hasta que administración lo aprueba.
+    require_salon_approval: bool = False
     # Suscripción mensual fija por salón. Se activa al cargar precio y token: el cobro va a la
     # cuenta de Mercado Pago de la plataforma, no a la del salón.
     subscription_price_cents: int = 0

@@ -123,7 +123,19 @@ function Dashboard({
     [salon.id, salon.is_published],
   );
   useFocusEffect(useCallback(() => reloadSub(), [reloadSub]));
-  const expired = salon.is_published && !!sub?.expired;
+  const suspended = salon.review_status === 'suspended';
+  const waiting = salon.is_published && salon.review_status === 'pending';
+  const expired = !suspended && !waiting && salon.is_published && !!sub?.expired;
+  const visible = salon.is_published && !suspended && !waiting && !expired;
+  const status: { label: string; tone: 'success' | 'warning' | 'danger' } = suspended
+    ? { label: 'Suspendido', tone: 'danger' }
+    : waiting
+      ? { label: 'En revisión', tone: 'warning' }
+      : expired
+        ? { label: 'Vencido', tone: 'danger' }
+        : salon.is_published
+          ? { label: 'Publicado', tone: 'success' }
+          : { label: 'Borrador', tone: 'warning' };
 
   async function togglePublish(value: boolean) {
     setSaving(true);
@@ -152,10 +164,7 @@ function Dashboard({
       <Card style={{ gap: space.sm }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <Subtitle style={{ flex: 1 }}>{salon.name}</Subtitle>
-          <Badge
-            label={expired ? 'Vencido' : salon.is_published ? 'Publicado' : 'Borrador'}
-            tone={expired ? 'danger' : salon.is_published ? 'success' : 'warning'}
-          />
+          <Badge label={status.label} tone={status.tone} />
         </View>
         <SwitchRow
           label="Visible para clientes"
@@ -163,12 +172,19 @@ function Dashboard({
           value={salon.is_published}
           onChange={togglePublish}
         />
+        {suspended ? (
+          <Muted style={{ color: colors.danger }}>
+            Bella Studio suspendió tu salón: las clientas no lo ven ni pueden reservar. Motivo:{' '}
+            {salon.review_note}
+          </Muted>
+        ) : null}
+        {waiting ? <Muted>Lo estamos revisando. Te avisamos cuando se vea en la app.</Muted> : null}
         {expired ? (
           <Muted style={{ color: colors.danger }}>
             Tu suscripción venció: las clientas no ven el salón ni pueden reservar.
           </Muted>
         ) : null}
-        {salon.is_published && !expired ? (
+        {visible ? (
           <Button
             title="Ver como cliente"
             variant="secondary"

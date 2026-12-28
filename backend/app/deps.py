@@ -38,6 +38,15 @@ async def get_current_owner(user: CurrentUser) -> User:
 CurrentOwner = Annotated[User, Depends(get_current_owner)]
 
 
+async def get_current_admin(user: CurrentUser) -> User:
+    if user.role != UserRole.admin:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Solo administración")
+    return user
+
+
+CurrentAdmin = Annotated[User, Depends(get_current_admin)]
+
+
 async def get_owned_salon(salon_id: uuid.UUID, owner: CurrentOwner, db: DB) -> Salon:
     salon = await db.scalar(select(Salon).where(Salon.id == salon_id))
     if salon is None or (salon.owner_id != owner.id and owner.role != UserRole.admin):
