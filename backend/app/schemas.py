@@ -12,7 +12,7 @@ from pydantic import (
     model_validator,
 )
 
-from app.models import VISIBILITY_FIELDS, BookingStatus, SubscriptionStatus, UserRole
+from app.models import VISIBILITY_FIELDS, BookingStatus, ReviewStatus, SubscriptionStatus, UserRole
 
 
 class ORM(BaseModel):
@@ -149,6 +149,8 @@ class SalonOwnerOut(ORM, SalonBase):
     timezone: str
     visibility: dict[str, bool]
     is_published: bool
+    review_status: ReviewStatus
+    review_note: str | None
     loyalty_enabled: bool
     loyalty_prize: str | None
     loyalty_art_url: str | None
@@ -392,6 +394,40 @@ class BookingDetailOut(BookingOut):
 
 class BookingStatusIn(BaseModel):
     status: BookingStatus
+
+
+# ---------- Administración ----------
+class ReviewIn(BaseModel):
+    status: Literal["approved", "suspended"]
+    note: str | None = Field(default=None, max_length=300)
+
+    @model_validator(mode="after")
+    def _reason(self) -> "ReviewIn":
+        self.note = (self.note or "").strip() or None
+        if self.status == "suspended" and not self.note:
+            raise ValueError("Falta el motivo")
+        return self
+
+
+class AdminSalonOut(BaseModel):
+    id: uuid.UUID
+    slug: str
+    name: str
+    city: str | None
+    address: str | None
+    cover_url: str | None
+    is_published: bool
+    review_status: ReviewStatus
+    review_note: str | None
+    created_at: datetime
+    owner_name: str
+    owner_email: str
+    owner_phone: str | None
+    active_services: int
+    upcoming_bookings: int
+    # None = sin prueba ni suscripción
+    subscription_status: SubscriptionStatus | None
+    access_until: datetime | None
 
 
 # ---------- Suscripción del salón ----------

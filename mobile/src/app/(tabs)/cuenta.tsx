@@ -5,9 +5,11 @@ import { ScrollView, View } from 'react-native';
 import { Avatar } from '@/components/photo';
 import { useTabBarSpace } from '@/components/tab-bar';
 import { space } from '@/components/theme';
-import { Body, Button, Card, EmptyState, Loading, Muted, Subtitle } from '@/components/ui';
+import { Body, Button, Card, EmptyState, Loading, MenuRow, Muted, Subtitle } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import { errMsg, notify } from '@/lib/notify';
+
+const ROLE_LABEL = { client: 'Cuenta de cliente', owner: 'Cuenta de salón', admin: 'Administración' };
 
 export default function Account() {
   const { user, loading, logout, becomeOwner } = useAuth();
@@ -49,9 +51,19 @@ export default function Account() {
           <Subtitle>{user.full_name}</Subtitle>
           <Body>{user.email}</Body>
           {user.phone ? <Muted>{user.phone}</Muted> : null}
-          <Muted>{user.role === 'owner' ? 'Cuenta de salón' : 'Cuenta de cliente'}</Muted>
+          <Muted>{ROLE_LABEL[user.role]}</Muted>
         </View>
       </Card>
+      {user.role === 'admin' ? (
+        <Card style={{ paddingVertical: space.xs }}>
+          <MenuRow
+            icon="shield-checkmark-outline"
+            label="Administrar salones"
+            hint="Aprobar, suspender y buscar"
+            onPress={() => router.push('/administracion')}
+          />
+        </Card>
+      ) : null}
       {user.role === 'client' ? (
         <Card style={{ gap: space.md }}>
           <View style={{ gap: space.xs }}>

@@ -64,6 +64,15 @@ Tests (necesitan Postgres con base `bella_test`):
 6. Integración Gestión por API (hecho, ver [docs/integracion-gestion.md](docs/integracion-gestion.md)).
 7. Tarjeta de premios virtual: un círculo para raspar por turno realizado. ✅
 
+## Administración de salones
+
+Cuenta → Administrar salones: buscar, aprobar y suspender con motivo. La dueña ve el motivo en Mi salón.
+
+- Dar permiso a una cuenta existente: `docker compose exec api python -m app.admin EMAIL` (`--quitar` para sacarlo). No se puede desde la app.
+- Una cuenta de administración también entra al panel de cualquier salón.
+- `REQUIRE_SALON_APPROVAL=true`: los salones nuevos esperan aprobación para verse. Apagado, se ven al publicar y se pueden suspender después.
+- Suspender oculta el salón y corta los cobros futuros de la suscripción. Los turnos ya reservados siguen en pie.
+
 ## Activar suscripción de salones
 
 Abono mensual fijo por salón, con prueba gratis. Apagada por defecto: sin precio o sin token, publicar es gratis.

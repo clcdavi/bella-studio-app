@@ -23,9 +23,10 @@ from app.models import (
 )
 from app.schemas import BookingDetailOut, BookingIn, BookingOut
 from app.services import bookings as booking_rules
-from app.services import gestion, notifications, subscriptions
+from app.services import gestion, notifications
 from app.services.availability import active_booking_clause, eligible_staff, fits_schedule
 from app.services.pricing import deposit_cents_for, price_cents_for
+from app.services.salons import public_filter
 
 router = APIRouter(tags=["turnos"])
 
@@ -93,7 +94,7 @@ async def create_booking(
     # del salón al eliminar la cuenta de la dueña.
     salon = await db.scalar(
         select(Salon)
-        .where(Salon.slug == slug, Salon.is_published.is_(True), subscriptions.open_clause())
+        .where(Salon.slug == slug, *public_filter())
         .with_for_update(read=True, key_share=True)
     )
     if salon is None:

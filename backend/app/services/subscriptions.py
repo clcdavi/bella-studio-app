@@ -14,7 +14,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.models import Salon, SalonSubscription, SubscriptionStatus
+from app.models import ReviewStatus, Salon, SalonSubscription, SubscriptionStatus
 from app.services import mercadopago as mp
 
 log = logging.getLogger(__name__)
@@ -62,7 +62,9 @@ async def start_trials(db: AsyncSession, salon_id: uuid.UUID | None = None) -> i
     if not s.subscriptions_enabled:
         return 0
     missing = select(Salon.id).where(
-        Salon.is_published.is_(True), ~exists().where(SalonSubscription.salon_id == Salon.id)
+        Salon.is_published.is_(True),
+        Salon.review_status == ReviewStatus.approved,  # la espera no gasta días de prueba
+        ~exists().where(SalonSubscription.salon_id == Salon.id),
     )
     if salon_id:
         missing = missing.where(Salon.id == salon_id)

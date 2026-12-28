@@ -8,6 +8,7 @@ from sqlalchemy.exc import DataError
 
 from app.config import get_settings
 from app.routers import (
+    admin,
     auth,
     bookings,
     integrations,
@@ -43,6 +44,7 @@ app.include_router(bookings.router, prefix=API)
 app.include_router(owner.router, prefix=API)
 app.include_router(loyalty.router, prefix=API)
 app.include_router(payments.router, prefix=API)
+app.include_router(admin.router, prefix=API)
 app.include_router(subscriptions.router, prefix=API)
 app.include_router(integrations.router, prefix=API)
 app.mount("/media", StaticFiles(directory=media_root()), name="media")

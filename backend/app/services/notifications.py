@@ -11,7 +11,7 @@ from sqlalchemy.orm import selectinload
 
 from app.config import get_settings
 from app.db import SessionLocal
-from app.models import Booking, PushToken, Salon
+from app.models import Booking, PushToken, Salon, User, UserRole
 
 log = logging.getLogger(__name__)
 transport: httpx.AsyncBaseTransport | None = None  # inyectable en tests
@@ -159,4 +159,21 @@ async def subscription_ending(owner_id: uuid.UUID, salon_name: str, ends_at: dat
         "Tu salón está por dejar de verse",
         f"{salon_name} está visible hasta el {local.day}/{local.month}.",
         {"type": "subscription"},
+    )
+
+
+async def salon_waiting_review(salon_name: str) -> None:
+    async with SessionLocal() as db:
+        admins = list(await db.scalars(select(User.id).where(User.role == UserRole.admin)))
+    await send_to_users(admins, "Salón por aprobar", salon_name, {"type": "admin"})
+
+
+async def salon_reviewed(
+    owner_id: uuid.UUID, salon_name: str, approved: bool, note: str | None
+) -> None:
+    await send_to_users(
+        [owner_id],
+        "Tu salón está aprobado" if approved else "Tu salón fue suspendido",
+        salon_name if approved else f"{salon_name}: {note}",
+        {"type": "subscription"},  # abre Mi salón
     )

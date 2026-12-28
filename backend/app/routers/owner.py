@@ -27,6 +27,7 @@ from app.models import (
     Booking,
     BookingStatus,
     Promotion,
+    ReviewStatus,
     Salon,
     Service,
     ServicePhoto,
@@ -93,6 +94,8 @@ async def create_salon(data: SalonCreate, owner: CurrentOwner, db: DB) -> Salon:
         raise HTTPException(status.HTTP_409_CONFLICT, "Slug en uso")
     slug = data.slug or await unique_slug(db, slugify(data.name))
     salon = Salon(owner_id=owner.id, slug=slug, **fields)
+    if get_settings().require_salon_approval:
+        salon.review_status = ReviewStatus.pending
     db.add(salon)
     await db.commit()
     return salon
@@ -131,7 +134,10 @@ async def _check_publishable(db: DB, salon: Salon) -> None:
 
 
 @router.patch("/salons/{salon_id}", response_model=SalonOwnerOut)
-async def update_salon(data: SalonUpdate, salon: OwnedSalon, db: DB) -> Salon:
+async def update_salon(
+    data: SalonUpdate, salon: OwnedSalon, db: DB, background: BackgroundTasks
+) -> Salon:
+    was_published = salon.is_published
     changes = data.model_dump(exclude_unset=True)
     if changes.get("is_published"):
         await _check_publishable(db, salon)
@@ -141,6 +147,8 @@ async def update_salon(data: SalonUpdate, salon: OwnedSalon, db: DB) -> Salon:
         await db.flush()
         await subscriptions.start_trials(db, salon.id)
     await db.commit()
+    if salon.is_published and not was_published and salon.review_status == ReviewStatus.pending:
+        background.add_task(notifications.salon_waiting_review, salon.name)
     return salon
 
 

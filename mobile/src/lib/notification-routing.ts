@@ -10,6 +10,7 @@ export function useNotificationRouting() {
     if (!data) return;
     if (data.salon_id) router.push(`/panel/${data.salon_id}/agenda`);
     else if (data.type === 'subscription') router.push('/mi-salon');
+    else if (data.type === 'admin') router.push('/administracion');
     else if (data.type === 'card') router.push('/tarjeta');
     else router.push('/turnos');
   }, [response]);

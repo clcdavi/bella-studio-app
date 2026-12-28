@@ -71,6 +71,7 @@ function App() {
           <Stack.Screen name="login" options={{ title: 'Ingresar', presentation: 'modal' }} />
           <Stack.Screen name="registro" options={{ title: 'Crear cuenta', presentation: 'modal' }} />
           <Stack.Screen name="recuperar" options={{ title: 'Recuperar contraseña', presentation: 'modal' }} />
+          <Stack.Screen name="administracion" options={{ title: 'Salones' }} />
           <Stack.Screen name="eliminar-cuenta" options={{ title: 'Eliminar cuenta' }} />
         </Stack>
       </ThemeProvider>
