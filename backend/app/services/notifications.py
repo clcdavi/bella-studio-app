@@ -2,6 +2,7 @@
 
 import logging
 import uuid
+from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -148,4 +149,14 @@ async def scratch_ready(booking_id: uuid.UUID) -> None:
         "Tenés un círculo para raspar",
         f"Gracias por tu visita a {b.salon.name}. Entrá a Mi tarjeta.",
         {"type": "card"},
+    )
+
+
+async def subscription_ending(owner_id: uuid.UUID, salon_name: str, ends_at: datetime) -> None:
+    local = ends_at.astimezone(ZoneInfo(get_settings().default_timezone))
+    await send_to_users(
+        [owner_id],
+        "Tu salón está por dejar de verse",
+        f"{salon_name} está visible hasta el {local.day}/{local.month}.",
+        {"type": "subscription"},
     )

@@ -12,7 +12,7 @@ from pydantic import (
     model_validator,
 )
 
-from app.models import VISIBILITY_FIELDS, BookingStatus, UserRole
+from app.models import VISIBILITY_FIELDS, BookingStatus, SubscriptionStatus, UserRole
 
 
 class ORM(BaseModel):
@@ -392,6 +392,23 @@ class BookingDetailOut(BookingOut):
 
 class BookingStatusIn(BaseModel):
     status: BookingStatus
+
+
+# ---------- Suscripción del salón ----------
+class SubscribeIn(BaseModel):
+    # Tiene que ser el de la cuenta de Mercado Pago que paga: si no coincide, la rechazan.
+    payer_email: EmailStr
+
+
+class SubscriptionOut(BaseModel):
+    enabled: bool
+    price_cents: int | None
+    trial_days: int
+    status: SubscriptionStatus = SubscriptionStatus.trial
+    trial_ends_at: datetime | None = None  # None = la prueba empieza al publicar
+    paid_until: datetime | None = None
+    access_until: datetime | None = None
+    expired: bool = False
 
 
 # ---------- Horarios ocupados ----------

@@ -3,7 +3,7 @@ import { useCallback, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
 import { useTabBarSpace } from '@/components/tab-bar';
-import { space } from '@/components/theme';
+import { colors, space } from '@/components/theme';
 import {
   Badge,
   Button,
@@ -22,7 +22,7 @@ import {
 import { get, patch, post } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { errMsg, notify } from '@/lib/notify';
-import type { OwnerSalon } from '@/lib/types';
+import type { OwnerSalon, Subscription } from '@/lib/types';
 import { useRequest } from '@/lib/use-request';
 
 export default function MySalon() {
@@ -117,6 +117,13 @@ function Dashboard({
   const [saving, setSaving] = useState(false);
   const base = `/panel/${salon.id}` as const;
   const tabBarSpace = useTabBarSpace();
+  // Si falla no bloquea el panel: solo no se muestra la fila.
+  const { data: sub, reload: reloadSub } = useRequest(
+    () => get<Subscription>(`/owner/salons/${salon.id}/subscription`),
+    [salon.id, salon.is_published],
+  );
+  useFocusEffect(useCallback(() => reloadSub(), [reloadSub]));
+  const expired = salon.is_published && !!sub?.expired;
 
   async function togglePublish(value: boolean) {
     setSaving(true);
@@ -146,8 +153,8 @@ function Dashboard({
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <Subtitle style={{ flex: 1 }}>{salon.name}</Subtitle>
           <Badge
-            label={salon.is_published ? 'Publicado' : 'Borrador'}
-            tone={salon.is_published ? 'success' : 'warning'}
+            label={expired ? 'Vencido' : salon.is_published ? 'Publicado' : 'Borrador'}
+            tone={expired ? 'danger' : salon.is_published ? 'success' : 'warning'}
           />
         </View>
         <SwitchRow
@@ -156,7 +163,12 @@ function Dashboard({
           value={salon.is_published}
           onChange={togglePublish}
         />
-        {salon.is_published ? (
+        {expired ? (
+          <Muted style={{ color: colors.danger }}>
+            Tu suscripción venció: las clientas no ven el salón ni pueden reservar.
+          </Muted>
+        ) : null}
+        {salon.is_published && !expired ? (
           <Button
             title="Ver como cliente"
             variant="secondary"
@@ -224,6 +236,17 @@ function Dashboard({
           hint="Mostrá u ocultá cada dato"
           onPress={() => router.push(`${base}/visibilidad`)}
         />
+        {sub?.enabled ? (
+          <>
+            <Divider />
+            <MenuRow
+              icon="ribbon-outline"
+              label="Suscripción"
+              hint="Estado y vencimiento"
+              onPress={() => router.push(`${base}/suscripcion`)}
+            />
+          </>
+        ) : null}
       </Card>
       <Button title="Agregar otro salón" variant="ghost" icon="add" onPress={onAdd} />
     </ScrollView>

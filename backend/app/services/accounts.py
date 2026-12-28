@@ -39,9 +39,10 @@ from app.models import (
 from app.security import hash_password
 from app.services import bookings as booking_rules
 from app.services import email as mailer
-from app.services import gestion
+from app.services import gestion, subscriptions
 from app.services.availability import active_booking_clause
 from app.services.media import media_root
+from app.services.mercadopago import MercadoPagoError
 
 log = logging.getLogger(__name__)
 
@@ -186,6 +187,17 @@ async def delete_account(db: AsyncSession, user_id: uuid.UUID) -> DeletedAccount
                 f"Tu salón tiene {waiting} turno{'s' if waiting > 1 else ''} por atender. "
                 "Atendelos o cancelalos antes de eliminar la cuenta.",
             )
+
+    # Primero, y si falla no se elimina nada: nadie debe seguir pagando sin cuenta.
+    try:
+        for salon in salons:
+            await subscriptions.cancel(db, salon.id)
+    except MercadoPagoError:
+        await db.rollback()
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY,
+            "No pudimos cancelar tu suscripción en Mercado Pago. Probá de nuevo en un rato.",
+        ) from None
 
     await _cancel_upcoming(db, user_id, now, result)
     await db.execute(update(Booking).where(Booking.client_id == user_id).values(client_notes=None))

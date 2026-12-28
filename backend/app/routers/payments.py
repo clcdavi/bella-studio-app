@@ -21,12 +21,13 @@ from app.models import (
     PaymentStatus,
     Staff,
 )
-from app.services import gestion, notifications
+from app.services import gestion, notifications, subscriptions
 from app.services import mercadopago as mp
 
 log = logging.getLogger(__name__)
 router = APIRouter(tags=["pagos"])
 
+SUBSCRIPTION_KINDS = ("subscription_preapproval", "subscription_authorized_payment")
 MP_STATUS = {
     "approved": PaymentStatus.approved,
     "rejected": PaymentStatus.rejected,
@@ -200,6 +201,15 @@ async def mp_webhook(request: Request, db: DB, background: BackgroundTasks):
         s.mp_webhook_secret,
     ):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Firma inválida")
+    if kind in SUBSCRIPTION_KINDS and data_id and s.mp_platform_access_token:
+        try:
+            if kind == "subscription_authorized_payment":
+                data_id = (await mp.get_subscription_charge(data_id)).get("preapproval_id")
+            if data_id:
+                await subscriptions.sync_by_preapproval(db, str(data_id))
+        except mp.MercadoPagoError:
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Reintentar") from None
+        return {"ok": True}
     if kind != "payment" or not data_id:
         return {"ok": True}
     try:

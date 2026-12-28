@@ -339,6 +339,38 @@ class MercadoPagoAccount(Timestamped, Base):
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class SubscriptionStatus(enum.StrEnum):
+    trial = "trial"  # todavía no se suscribió
+    pending = "pending"  # empezó el alta y falta elegir el medio de pago
+    active = "active"
+    paused = "paused"  # Mercado Pago dejó de cobrar por pagos rechazados
+    cancelled = "cancelled"
+
+
+class SalonSubscription(Timestamped, Base):
+    """Abono mensual del salón a la plataforma. Se crea al publicar por primera vez, con la
+    prueba gratis. Vencido `access_until`, el salón deja de verse y de recibir turnos."""
+
+    __tablename__ = "salon_subscriptions"
+
+    salon_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("salons.id", ondelete="CASCADE"), primary_key=True
+    )
+    status: Mapped[SubscriptionStatus] = mapped_column(
+        Enum(SubscriptionStatus, name="subscription_status"), default=SubscriptionStatus.trial
+    )
+    trial_ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Primera vez que quedó activa. No se renueva: evita sumar días de gracia dándose de baja.
+    activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    paid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    access_until: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    preapproval_id: Mapped[str | None] = mapped_column(String(80), unique=True)
+    price_cents: Mapped[int | None] = mapped_column(Integer)  # precio al suscribirse
+    synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Vencimiento ya avisado, para avisar una sola vez cada uno.
+    reminded_for: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class PaymentStatus(enum.StrEnum):
     pending = "pending"
     approved = "approved"

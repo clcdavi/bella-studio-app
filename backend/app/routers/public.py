@@ -11,6 +11,7 @@ from sqlalchemy.orm import selectinload
 from app.deps import DB
 from app.models import Salon, Service
 from app.schemas import DayAvailability, PublicSalon, PublicSalonSummary, Slot
+from app.services import subscriptions
 from app.services.availability import available_slots
 from app.services.geo import distance_km_expr
 from app.services.pricing import deposit_cents_for, price_cents_for
@@ -32,7 +33,7 @@ def _matches(col, text: str):
 async def load_public_salon(db: DB, slug: str) -> Salon:
     salon = await db.scalar(
         select(Salon)
-        .where(Salon.slug == slug, Salon.is_published.is_(True))
+        .where(Salon.slug == slug, Salon.is_published.is_(True), subscriptions.open_clause())
         .options(
             selectinload(Salon.services).selectinload(Service.photos),
             selectinload(Salon.staff),
@@ -68,7 +69,7 @@ async def list_salons(
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
 ) -> list[PublicSalonSummary]:
-    stmt = select(Salon).where(Salon.is_published.is_(True))
+    stmt = select(Salon).where(Salon.is_published.is_(True), subscriptions.open_clause())
     if q and (text := q.strip()):
         stmt = stmt.where(
             or_(

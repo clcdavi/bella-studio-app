@@ -57,7 +57,7 @@ from app.schemas import (
     VisibilityIn,
 )
 from app.services import bookings as booking_rules
-from app.services import gestion, loyalty, notifications
+from app.services import gestion, loyalty, notifications, subscriptions
 from app.services.availability import active_booking_clause
 from app.services.media import InvalidImage, save_image
 
@@ -137,6 +137,9 @@ async def update_salon(data: SalonUpdate, salon: OwnedSalon, db: DB) -> Salon:
         await _check_publishable(db, salon)
     for key, value in changes.items():
         setattr(salon, key, value)
+    if salon.is_published:
+        await db.flush()
+        await subscriptions.start_trials(db, salon.id)
     await db.commit()
     return salon
 

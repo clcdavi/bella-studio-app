@@ -7,7 +7,16 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import DataError
 
 from app.config import get_settings
-from app.routers import auth, bookings, integrations, loyalty, owner, payments, public
+from app.routers import (
+    auth,
+    bookings,
+    integrations,
+    loyalty,
+    owner,
+    payments,
+    public,
+    subscriptions,
+)
 from app.services.media import media_root
 
 log = logging.getLogger(__name__)
@@ -34,6 +43,7 @@ app.include_router(bookings.router, prefix=API)
 app.include_router(owner.router, prefix=API)
 app.include_router(loyalty.router, prefix=API)
 app.include_router(payments.router, prefix=API)
+app.include_router(subscriptions.router, prefix=API)
 app.include_router(integrations.router, prefix=API)
 app.mount("/media", StaticFiles(directory=media_root()), name="media")
 

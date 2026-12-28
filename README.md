@@ -64,6 +64,20 @@ Tests (necesitan Postgres con base `bella_test`):
 6. Integración Gestión por API (hecho, ver [docs/integracion-gestion.md](docs/integracion-gestion.md)).
 7. Tarjeta de premios virtual: un círculo para raspar por turno realizado. ✅
 
+## Activar suscripción de salones
+
+Abono mensual fijo por salón, con prueba gratis. Apagada por defecto: sin precio o sin token, publicar es gratis.
+
+1. En la aplicación de Mercado Pago, activar los webhooks *Planes y suscripciones* y *Pagos* → `https://<api>/api/v1/payments/mp/webhook`. La clave secreta va en `MP_WEBHOOK_SECRET`.
+2. Cargar en `infra/.env` `SUBSCRIPTION_PRICE_CENTS` (centavos), `SUBSCRIPTION_TRIAL_DAYS` y `MP_PLATFORM_ACCESS_TOKEN`. Recrear `api` y `worker`.
+
+- La prueba empieza al publicar por primera vez. Los salones ya publicados la empiezan al activar.
+- Si se suscribe durante la prueba, el primer cobro es al terminarla.
+- Vencido el acceso, el salón deja de verse y de recibir turnos. Conserva panel, agenda y datos.
+- Con la suscripción activa hay `SUBSCRIPTION_GRACE_DAYS` de gracia para reintentos de cobro. Al cancelar, se ve hasta el fin de lo pagado.
+- Cambiar el precio vale para altas nuevas; las suscripciones activas siguen con el anterior.
+- El alta se ofrece solo en la web: las tiendas exigen su propio medio de pago para suscripciones vendidas dentro de la app.
+
 ## Activar emails
 
 Cargar `SMTP_*` y `MAIL_FROM` en `infra/.env` y recrear `api`. Sirve cualquier proveedor SMTP. Sin configurar, la app avisa que todavía no puede enviar emails.
