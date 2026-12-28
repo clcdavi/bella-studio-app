@@ -181,7 +181,7 @@ async def test_cancel_paid_booking_flags_refund(client, salon, monkeypatch, by):
     await _patch_salon(client, salon, default_deposit_percent=30)
     cli = await register(client, "c@test.com")
     b = (await _book(client, salon, cli)).json()
-    assert (await _pay(b))[1] is True
+    assert (await _pay(b)).kind == "confirmed"
     if by == "client":
         r = await client.post(f"/me/bookings/{b['id']}/cancel", headers=cli)
         assert sent == [b["id"]]
@@ -225,7 +225,7 @@ async def test_late_payment_respects_gestion_block(client, salon):
             )
         )
         await db.commit()
-    assert (await _pay(b))[1] is False
+    assert (await _pay(b)).kind == "refund"
     mine = (await client.get("/me/bookings", headers=cli)).json()[0]
     assert (mine["status"], mine["payment_status"]) == ("cancelled", "refund_needed")
 
@@ -234,7 +234,7 @@ async def test_late_payment_does_not_revive_client_cancellation(client, salon):
     cli, b = await _expired_booking(client, salon)
     # Cancela ella misma, antes de que el sistema libere la reserva vencida.
     assert (await client.post(f"/me/bookings/{b['id']}/cancel", headers=cli)).status_code == 200
-    assert (await _pay(b))[1] is False
+    assert (await _pay(b)).kind == "refund"
 
 
 # ---------- Token de Mercado Pago ----------

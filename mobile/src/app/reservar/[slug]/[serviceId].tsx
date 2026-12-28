@@ -14,6 +14,7 @@ import { get, post } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { formatDateLong, formatDuration, formatMoney, formatTime } from '@/lib/format';
 import type { Booking, DayAvailability, PublicSalon, Slot } from '@/lib/types';
+import { openLink } from '@/lib/open-link';
 import { useRequest } from '@/lib/use-request';
 
 const DAYS_AHEAD = 28;
@@ -38,6 +39,7 @@ export default function BookScreen() {
   const [staffId, setStaffId] = useState<string | null>(null);
   const [slot, setSlot] = useState<Slot | null>(null);
   const [notes, setNotes] = useState('');
+  const [payKind, setPayKind] = useState<'deposit' | 'total'>('deposit');
   const [saving, setSaving] = useState(false);
 
   const salonReq = useRequest(() => get<PublicSalon>(`/salons/${slug}`), [slug]);
@@ -77,6 +79,8 @@ export default function BookScreen() {
   if (!salon || !service)
     return <ErrorState message={salonReq.error ?? 'Servicio no encontrado'} onRetry={salonReq.reload} />;
 
+  const payNow = salon.online_payment && !!price?.requires_deposit;
+
   // Un mismo horario puede estar libre con varias profesionales: mostramos uno por hora.
   const uniqueSlots = staffId
     ? (slotsReq.data ?? [])
@@ -94,13 +98,19 @@ export default function BookScreen() {
       return;
     }
     setSaving(true);
-    try {
-      const booking = await post<Booking>(`/salons/${slug}/bookings`, {
+    const reserve = () =>
+      post<Booking>(`/salons/${slug}/bookings`, {
         service_id: serviceId,
         starts_at: slot.starts_at,
         staff_id: staffId ?? undefined,
         client_notes: notes.trim() || undefined,
       });
+    if (payNow) {
+      await reserveAndPay(reserve);
+      return;
+    }
+    try {
+      const booking = await reserve();
       const when = `${formatDateLong(booking.starts_at, salon!.timezone)} a las ${formatTime(booking.starts_at, salon!.timezone)}`;
       if (booking.status === 'pending_deposit') {
         const deposit = formatMoney(booking.deposit_cents);
@@ -125,6 +135,31 @@ export default function BookScreen() {
     } finally {
       setSaving(false);
     }
+  }
+
+  /** Reserva y abre Mercado Pago. Si el pago no se abre, el turno queda guardado en Mis turnos. */
+  async function reserveAndPay(reserve: () => Promise<Booking>) {
+    let booking: Booking | null = null;
+    try {
+      await openLink(async () => {
+        booking = await reserve();
+        const body = { kind: payKind };
+        return (await post<{ checkout_url: string }>(`/me/bookings/${booking.id}/pay`, body)).checkout_url;
+      });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'Probá de nuevo';
+      if (!booking) {
+        notify('No se pudo reservar', msg);
+        setSlot(null);
+        void slotsReq.reload();
+        return;
+      }
+      notify('Turno reservado, falta el pago', `${msg}\nPagalo desde Mis turnos para confirmarlo.`);
+    } finally {
+      setSaving(false);
+    }
+    router.dismissAll();
+    router.push('/turnos');
   }
 
   return (
@@ -232,6 +267,32 @@ export default function BookScreen() {
           </Card>
         )}
 
+        {slot && payNow ? (
+          <Card style={s.section}>
+            <Text style={s.label}>Pagás ahora</Text>
+            <View style={{ flexDirection: 'row', gap: space.sm }}>
+              <Chip
+                label="Seña"
+                sublabel={price?.deposit_cents ? formatMoney(price.deposit_cents) : undefined}
+                selected={payKind === 'deposit'}
+                onPress={() => setPayKind('deposit')}
+                style={{ flex: 1 }}
+              />
+              <Chip
+                label="Total"
+                sublabel={price?.price_cents ? formatMoney(price.price_cents) : undefined}
+                selected={payKind === 'total'}
+                onPress={() => setPayKind('total')}
+                style={{ flex: 1 }}
+              />
+            </View>
+            <Muted>
+              Con cualquiera confirmás el turno. Si pagás la seña, el resto lo podés pagar después desde Mis
+              turnos o en el salón.
+            </Muted>
+          </Card>
+        ) : null}
+
         {slot ? (
           <Field
             label="Nota para el salón (opcional)"
@@ -249,7 +310,7 @@ export default function BookScreen() {
           <Button
             title={
               slot
-                ? `${user ? 'Confirmar' : 'Ingresá para confirmar'} · ${formatTime(slot.starts_at, salon.timezone)}`
+                ? `${!user ? 'Ingresá para confirmar' : payNow ? 'Reservar y pagar' : 'Confirmar'} · ${formatTime(slot.starts_at, salon.timezone)}`
                 : 'Elegí un horario'
             }
             disabled={!slot}

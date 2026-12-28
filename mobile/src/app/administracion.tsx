@@ -2,7 +2,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { FlatList, View } from 'react-native';
 
-import { space } from '@/components/theme';
+import { colors, space } from '@/components/theme';
 import {
   Badge,
   Button,
@@ -144,6 +144,9 @@ function SalonRow({ salon, onChange }: { salon: AdminSalon; onChange: () => void
           Servicios: {salon.active_services} · Turnos próximos: {salon.upcoming_bookings}
         </Muted>
         {salon.subscription_status ? <Muted>{SUBSCRIPTION[salon.subscription_status]}</Muted> : null}
+        {salon.access_expired ? (
+          <Muted style={{ color: colors.danger }}>Abono vencido: no se ve</Muted>
+        ) : null}
         {suspended ? <Muted>Motivo: {salon.review_note}</Muted> : null}
       </View>
       {stillCharging ? (

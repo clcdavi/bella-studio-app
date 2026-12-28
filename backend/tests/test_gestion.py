@@ -314,7 +314,7 @@ async def test_gestion_marks_completed_and_resync(client, salon):
         json={"status": "confirmed"},
         headers=api(creds),
     )
-    assert r.status_code == 422
+    assert r.status_code == 409
 
     rows = (await client.get("/integrations/gestion/bookings", headers=api(creds))).json()
     assert [b["id"] for b in rows] == [booking_id]

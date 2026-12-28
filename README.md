@@ -42,9 +42,10 @@ Tests (necesitan Postgres con base `bella_test`):
 
 - **Doble reserva imposible**: restricción de exclusión `GiST` en Postgres (`staff_id` + rango horario) sobre turnos activos. Resiste requests concurrentes; test incluido.
 - **Seña**: turno queda `pending_deposit` y bloquea el horario `DEPOSIT_HOLD_MINUTES` (30). Sin pago, se libera. Sin Mercado Pago vinculado se coordina a mano y dura `MANUAL_DEPOSIT_HOLD_HOURS` (24, nunca más allá del turno).
+- **Pago**: la clienta elige seña o total al reservar; el resto lo puede pagar después desde Mis turnos.
 - **Mercado Pago (marketplace)**: cada salón vincula su cuenta por OAuth; la seña va directo al salón (comisión opcional `MP_MARKETPLACE_FEE_PERCENT`). Webhook con firma HMAC confirma el turno. Pago tardío con horario tomado → `refund_needed`. Cancelar un turno con seña paga también lo marca y avisa al salón; la devolución se hace desde Mercado Pago. Tokens cifrados en base. Sin cuenta vinculada: el dueño confirma la seña a mano.
 - **Promos**: el descuento se aplica solo al precio, según la fecha y el día de la semana **del turno**. Cada salón configura en Panel → Promos: %, servicio, fechas, días y si descuenta solo o es un aviso. Con varias, gana la mayor; no se acumulan.
-- **Horarios ocupados**: la dueña carga en Agenda → Ocupar horario los turnos por teléfono, feriados y vacaciones, de una profesional o de todo el salón. Se guardan junto a los que manda Gestión, pero cada lado libera solo los suyos. No se envían a Gestión.
+- **Horarios ocupados**: la dueña carga en Agenda → Ocupar horario los turnos por teléfono, feriados y vacaciones, de una profesional o de todo el salón. Se guardan junto a los que manda Gestión, pero cada lado libera solo los suyos. Con Gestión conectada, los suyos también aparecen allá.
 - **Publicar**: exige un servicio activo y una profesional activa con horarios que lo haga.
 - **Límites**: intentos de login y registro (tabla `rate_limits`), 3 señas pendientes y 8 turnos activos por clienta.
 - **Recuperar contraseña**: código de 6 números por email (15 min, 5 intentos, un solo uso). Cambiarla cierra las demás sesiones. Necesita SMTP (ver abajo).
@@ -74,6 +75,8 @@ Cuenta → Administrar salones: buscar, aprobar y suspender con motivo. La dueñ
 - Suspender oculta el salón y corta los cobros futuros de la suscripción. Los turnos ya reservados siguen en pie.
 
 ## Activar suscripción de salones
+
+> **No activar.** El abono se paga en Bella Studio Gestión y vale para la web y la app (ver [docs/integracion-gestion.md](docs/integracion-gestion.md#abono)). La pantalla se quitó del panel; el código y las tablas quedan apagados con `SUBSCRIPTION_PRICE_CENTS=0`.
 
 Abono mensual fijo por salón, con prueba gratis. Apagada por defecto: sin precio o sin token, publicar es gratis.
 

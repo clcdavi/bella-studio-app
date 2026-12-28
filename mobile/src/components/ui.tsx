@@ -76,7 +76,12 @@ export function Field({ label, error, ...props }: TextInputProps & { label: stri
       <TextInput
         placeholderTextColor={colors.textMuted}
         {...props}
-        style={[styles.input, error ? { borderColor: colors.danger } : null, props.style]}
+        style={[
+          styles.input,
+          props.editable === false ? { backgroundColor: colors.primarySoft, color: colors.textMuted } : null,
+          error ? { borderColor: colors.danger } : null,
+          props.style,
+        ]}
       />
       {error ? <Text style={styles.error}>{error}</Text> : null}
     </View>

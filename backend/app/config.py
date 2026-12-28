@@ -58,6 +58,15 @@ class Settings(BaseSettings):
     mp_platform_access_token: str = ""
     # Web de la app, para volver después de suscribirse.
     web_base_url: str = "http://localhost:8081"
+    # Pantalla de Bella Studio Gestión que confirma la conexión con un toque.
+    gestion_connect_url: str = (
+        "https://bellastudio.pedidosrf.com/configuracion/marketplace/conectar"
+    )
+    # Gestión manda nombre, precio y duración. Apagado hasta avisar a los salones: cambia
+    # precios a la vista.
+    gestion_catalog_enabled: bool = False
+    # Pedidos de conexión por IP cada 15 minutos. Holgado: todos llegan del servidor de Gestión.
+    connect_attempts_per_ip: int = 60
     # Notificaciones push (Expo). Vacío = no se envían.
     expo_push_url: str = "https://exp.host/--/api/v2/push/send"
     push_enabled: bool = True

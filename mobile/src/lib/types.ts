@@ -66,6 +66,8 @@ export interface PublicSalon extends SalonSummary {
   instagram: string | null;
   timezone: string;
   cancellation_hours: number;
+  /** Se puede pagar la seña o el total con Mercado Pago. */
+  online_payment: boolean;
   services: PublicService[];
   staff: PublicStaff[];
   promotions: Promotion[];
@@ -115,6 +117,14 @@ export interface BookingDetail extends Booking {
   client_name: string | null;
   client_phone: string | null;
   payment_status: 'pending' | 'approved' | 'rejected' | 'cancelled' | 'refunded' | 'refund_needed' | null;
+  /** Acreditado por Mercado Pago. */
+  paid_cents: number;
+  /** Pagado por adelantado en el salón. */
+  collected_cents: number;
+  /** El salón ya cobró todo. */
+  settled: boolean;
+  /** Lo que falta pagar. */
+  due_cents: number;
 }
 
 // ---------- Panel del dueño ----------
@@ -138,8 +148,9 @@ export interface AdminSalon {
   owner_phone: string | null;
   active_services: number;
   upcoming_bookings: number;
-  subscription_status: Subscription['status'] | null;
+  subscription_status: 'trial' | 'pending' | 'active' | 'paused' | 'cancelled' | null;
   access_until: string | null;
+  access_expired: boolean;
 }
 
 export interface OwnerSalon {
@@ -168,6 +179,9 @@ export interface OwnerSalon {
   loyalty_enabled: boolean;
   loyalty_prize: string | null;
   loyalty_art_url: string | null;
+  /** Abono que se paga en Gestión. null = sin límite. */
+  gestion_access_until: string | null;
+  access_expired: boolean;
 }
 
 export interface Photo {
@@ -187,6 +201,8 @@ export interface OwnerService {
   is_active: boolean;
   position: number;
   photos: Photo[];
+  /** Nombre, precio y duración se cambian en Gestión. */
+  from_gestion: boolean;
 }
 
 export interface ScheduleBlock {
@@ -203,19 +219,8 @@ export interface OwnerStaff {
   external_ref: string | null;
   service_ids: string[];
   schedule: ScheduleBlock[];
-}
-
-export interface Subscription {
-  /** false = la plataforma todavía no cobra: publicar es gratis. */
-  enabled: boolean;
-  price_cents: number | null;
-  trial_days: number;
-  status: 'trial' | 'pending' | 'active' | 'paused' | 'cancelled';
-  /** null = la prueba empieza al publicar. */
-  trial_ends_at: string | null;
-  paid_until: string | null;
-  access_until: string | null;
-  expired: boolean;
+  /** El nombre se cambia en Gestión. */
+  from_gestion: boolean;
 }
 
 /** Turno por teléfono, feriado o vacaciones. Sin profesional = todo el salón. */

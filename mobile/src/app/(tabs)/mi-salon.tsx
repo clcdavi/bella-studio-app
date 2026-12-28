@@ -22,7 +22,8 @@ import {
 import { get, patch, post } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { errMsg, notify } from '@/lib/notify';
-import type { OwnerSalon, Subscription } from '@/lib/types';
+import { formatDateLong } from '@/lib/format';
+import type { OwnerSalon } from '@/lib/types';
 import { useRequest } from '@/lib/use-request';
 
 export default function MySalon() {
@@ -117,15 +118,9 @@ function Dashboard({
   const [saving, setSaving] = useState(false);
   const base = `/panel/${salon.id}` as const;
   const tabBarSpace = useTabBarSpace();
-  // Si falla no bloquea el panel: solo no se muestra la fila.
-  const { data: sub, reload: reloadSub } = useRequest(
-    () => get<Subscription>(`/owner/salons/${salon.id}/subscription`),
-    [salon.id, salon.is_published],
-  );
-  useFocusEffect(useCallback(() => reloadSub(), [reloadSub]));
   const suspended = salon.review_status === 'suspended';
   const waiting = salon.is_published && salon.review_status === 'pending';
-  const expired = !suspended && !waiting && salon.is_published && !!sub?.expired;
+  const expired = !suspended && !waiting && salon.is_published && salon.access_expired;
   const visible = salon.is_published && !suspended && !waiting && !expired;
   const status: { label: string; tone: 'success' | 'warning' | 'danger' } = suspended
     ? { label: 'Suspendido', tone: 'danger' }
@@ -181,7 +176,15 @@ function Dashboard({
         {waiting ? <Muted>Lo estamos revisando. Te avisamos cuando se vea en la app.</Muted> : null}
         {expired ? (
           <Muted style={{ color: colors.danger }}>
-            Tu suscripción venció: las clientas no ven el salón ni pueden reservar.
+            Tu abono venció: las clientas no ven el salón ni pueden reservar.
+          </Muted>
+        ) : null}
+        {salon.gestion_access_until ? (
+          <Muted>
+            El abono se paga en Bella Studio Gestión.
+            {salon.access_expired
+              ? ''
+              : ` Vale hasta el ${formatDateLong(salon.gestion_access_until).toLowerCase()}.`}
           </Muted>
         ) : null}
         {visible ? (
@@ -227,7 +230,7 @@ function Dashboard({
         <Divider />
         <MenuRow
           icon="card-outline"
-          label="Cobro de señas"
+          label="Cobro online"
           hint="Vinculá Mercado Pago"
           onPress={() => router.push(`${base}/pagos`)}
         />
@@ -235,7 +238,7 @@ function Dashboard({
         <MenuRow
           icon="sync-outline"
           label="Bella Studio Gestión"
-          hint="Sincronizá turnos con tu sistema"
+          hint="Conectá tu sistema con un toque"
           onPress={() => router.push(`${base}/gestion`)}
         />
         <Divider />
@@ -252,17 +255,6 @@ function Dashboard({
           hint="Mostrá u ocultá cada dato"
           onPress={() => router.push(`${base}/visibilidad`)}
         />
-        {sub?.enabled ? (
-          <>
-            <Divider />
-            <MenuRow
-              icon="ribbon-outline"
-              label="Suscripción"
-              hint="Estado y vencimiento"
-              onPress={() => router.push(`${base}/suscripcion`)}
-            />
-          </>
-        ) : null}
       </Card>
       <Button title="Agregar otro salón" variant="ghost" icon="add" onPress={onAdd} />
     </ScrollView>

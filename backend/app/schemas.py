@@ -154,6 +154,9 @@ class SalonOwnerOut(ORM, SalonBase):
     loyalty_enabled: bool
     loyalty_prize: str | None
     loyalty_art_url: str | None
+    # Abono que se paga en Gestión. None = sin límite.
+    gestion_access_until: datetime | None
+    access_expired: bool
 
 
 # ---------- Servicios ----------
@@ -203,6 +206,8 @@ class ServiceOwnerOut(ORM):
     is_active: bool
     position: int
     photos: list[PhotoOut]
+    # Nombre, precio y duración se cambian en Gestión.
+    from_gestion: bool = False
 
 
 # ---------- Staff ----------
@@ -230,6 +235,8 @@ class StaffOwnerOut(ORM):
     external_ref: str | None = None
     service_ids: list[uuid.UUID]
     schedule: list[ScheduleBlock]
+    # El nombre se cambia en Gestión.
+    from_gestion: bool = False
 
 
 # ---------- Promos ----------
@@ -299,6 +306,8 @@ class PublicSalon(PublicSalonSummary):
     instagram: str | None
     timezone: str
     cancellation_hours: int
+    # Se puede pagar la seña o el total con Mercado Pago.
+    online_payment: bool = False
     services: list[PublicService]
     staff: list[PublicStaff]
     promotions: list[PromotionOut]
@@ -363,8 +372,12 @@ class BookingDetailOut(BookingOut):
     staff_name: str
     client_name: str | None = None
     client_phone: str | None = None
-    # Estado del pago online de la seña (None = sin pago online).
+    # Estado del pago online (None = sin pago online).
     payment_status: str | None = None
+    paid_cents: int = 0  # por Mercado Pago
+    collected_cents: int = 0  # por adelantado en el salón
+    settled: bool = False  # el salón ya cobró todo
+    due_cents: int = 0  # lo que falta
 
     @classmethod
     def from_booking(
@@ -388,8 +401,17 @@ class BookingDetailOut(BookingOut):
                 "client_phone": b.client.phone if include_client else None,
                 "payment_status": payment_status,
                 "deposit_online": deposit_online,
+                "paid_cents": b.paid_cents,
+                "collected_cents": b.collected_cents,
+                "settled": b.settled,
+                "due_cents": b.due_cents,
             }
         )
+
+
+class PayIn(BaseModel):
+    # total = todo lo que falta, haya pagado la seña o no.
+    kind: Literal["deposit", "total"]
 
 
 class BookingStatusIn(BaseModel):
@@ -428,6 +450,8 @@ class AdminSalonOut(BaseModel):
     # None = sin prueba ni suscripción
     subscription_status: SubscriptionStatus | None
     access_until: datetime | None
+    # Abono que se paga en Gestión: vencido, el salón no se ve.
+    access_expired: bool
 
 
 # ---------- Suscripción del salón ----------

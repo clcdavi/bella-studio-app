@@ -111,7 +111,14 @@ function StaffForm({
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Stack.Screen options={{ title: member ? member.name : 'Nueva profesional' }} />
       <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: 48 }}>
-        <Field label="Nombre" value={name} onChangeText={setName} placeholder="Ej: Ana" />
+        <Field
+          label="Nombre"
+          value={name}
+          onChangeText={setName}
+          placeholder="Ej: Ana"
+          editable={!member?.from_gestion}
+        />
+        {member?.from_gestion ? <Muted>Se cambia en Gestión.</Muted> : null}
         <SwitchRow
           label="Activa"
           hint="Si la desactivás, no recibe turnos nuevos."

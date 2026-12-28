@@ -2,14 +2,15 @@
 
 Dos superficies:
 - `/owner/salons/{id}/gestion`: el dueño vincula, rota claves y configura el webhook.
-- `/integrations/gestion/*`: API que consume Gestión con la clave del salón.
+- `/integrations/gestion/*`: API que consume Gestión con la clave del salón. Para obtenerla,
+  `/connect` canjea el código de un solo uso que la dueña crea desde el panel.
 """
 
 import ipaddress
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 
 from fastapi import (
     APIRouter,
@@ -19,13 +20,14 @@ from fastapi import (
     HTTPException,
     Path,
     Query,
+    Request,
     Response,
     UploadFile,
     status,
 )
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import delete, func, select
+from pydantic import AwareDatetime, BaseModel, Field, field_validator, model_validator
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import selectinload
 from starlette.concurrency import run_in_threadpool
 
@@ -42,12 +44,13 @@ from app.models import (
     Service,
     Staff,
     StaffBlock,
+    User,
 )
 from app.routers.loyalty import list_pending, mark_delivered
 from app.routers.owner import ALLOWED_TRANSITIONS
-from app.schemas import OwnerRewardOut
+from app.schemas import MAX_PRICE_CENTS, OwnerRewardOut
 from app.services import bookings as booking_rules
-from app.services import gestion, loyalty, notifications
+from app.services import gestion, loyalty, notifications, ratelimit
 from app.services.availability import active_booking_clause
 from app.services.media import InvalidImage, save_image
 
@@ -71,6 +74,7 @@ class IntegrationOut(BaseModel):
     last_delivery_at: datetime | None = None
     last_error: str | None = None
     pending_events: int = 0
+    catalog_enabled: bool = False  # Gestión manda servicios y precios
 
 
 class CredentialsOut(IntegrationOut):
@@ -144,6 +148,65 @@ class ExternalStatusIn(BaseModel):
     status: BookingStatus
 
 
+class ConnectLinkOut(BaseModel):
+    url: str
+    expires_at: datetime
+
+
+class ConnectCodeIn(BaseModel):
+    code: str = Field(max_length=200)
+
+
+class ConnectIn(ConnectCodeIn):
+    webhook_url: str = Field(max_length=500)
+
+
+class ConnectOut(BaseModel):
+    api_key: str
+    webhook_secret: str
+
+
+class CollectedIn(BaseModel):
+    collected_cents: int = Field(ge=0, le=MAX_PRICE_CENTS)
+    settled: bool
+
+
+class AccessIn(BaseModel):
+    # Obligatorio: null es «sin límite», no «sin cambios».
+    access_until: AwareDatetime | None
+
+
+class CatalogItem(BaseModel):
+    external_ref: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=200)
+    is_active: bool
+
+    @field_validator("name")
+    @classmethod
+    def _clean(cls, v: str) -> str:
+        v = " ".join(v.split())[:120]
+        if not v:
+            raise ValueError("Falta el nombre")
+        return v
+
+
+class CatalogService(CatalogItem):
+    duration_minutes: int = Field(gt=0, le=1440)
+    price_cents: int = Field(ge=0, le=MAX_PRICE_CENTS)
+
+
+class CatalogIn(BaseModel):
+    services: list[CatalogService] = Field(max_length=1000)
+    staff: list[CatalogItem] = Field(max_length=500)
+
+    @field_validator("services", "staff")
+    @classmethod
+    def _unique(cls, v: list[CatalogItem]) -> list[CatalogItem]:
+        if len({i.external_ref for i in v}) != len(v):
+            raise ValueError("Hay un external_ref repetido")
+        return v
+
+
 # ---------- Helpers ----------
 def _validate_webhook_url(url: str) -> str:
     parsed = urlparse(url)
@@ -167,7 +230,7 @@ def _validate_webhook_url(url: str) -> str:
 
 async def _status_out(db: DB, integration: GestionIntegration | None) -> IntegrationOut:
     if integration is None:
-        return IntegrationOut(linked=False)
+        return IntegrationOut(linked=False, catalog_enabled=get_settings().gestion_catalog_enabled)
     pending = await db.scalar(
         select(func.count(OutboxEvent.id)).where(
             OutboxEvent.salon_id == integration.salon_id, OutboxEvent.delivered_at.is_(None)
@@ -182,6 +245,7 @@ async def _status_out(db: DB, integration: GestionIntegration | None) -> Integra
         last_delivery_at=integration.last_delivery_at,
         last_error=integration.last_error,
         pending_events=pending or 0,
+        catalog_enabled=get_settings().gestion_catalog_enabled,
     )
 
 
@@ -248,6 +312,75 @@ async def unlink(salon: OwnedSalon, db: DB) -> Response:
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+@router.post("/owner/salons/{salon_id}/gestion/connect", response_model=ConnectLinkOut)
+async def start_connect(salon: OwnedSalon, db: DB) -> ConnectLinkOut:
+    """Enlace para confirmar la conexión en Gestión. Vence en 10 minutos y sirve una vez."""
+    code, expires_at = await gestion.new_connect_code(db, salon.id)
+    await db.commit()
+    url = f"{get_settings().gestion_connect_url}?{urlencode({'code': code})}"
+    return ConnectLinkOut(url=url, expires_at=expires_at)
+
+
+# ---------- Conexión con un toque (la llama Gestión, todavía sin clave) ----------
+INVALID_CODE = "El código venció o ya se usó. Volvé a tocar Conectar en la app."
+
+
+async def _limit_connect(request: Request, db: DB) -> None:
+    await ratelimit.hit(
+        db,
+        ratelimit.make_key("gestion-connect", ratelimit.client_ip(request)),
+        get_settings().connect_attempts_per_ip,
+        timedelta(minutes=15),
+    )
+
+
+def _mask_email(email: str) -> str:
+    name, _, domain = email.partition("@")
+    return f"{name[:1]}***@{domain}"
+
+
+@router.post("/integrations/gestion/connect/preview", dependencies=[Depends(_limit_connect)])
+async def preview_connect(data: ConnectCodeIn, db: DB) -> dict:
+    """Qué salón se va a conectar. No gasta el código."""
+    salon_id = await gestion.peek_connect_code(db, data.code)
+    if salon_id is None:
+        raise HTTPException(status.HTTP_410_GONE, INVALID_CODE)
+    name, email = (
+        await db.execute(
+            select(Salon.name, User.email)
+            .join(User, User.id == Salon.owner_id)
+            .where(Salon.id == salon_id)
+        )
+    ).one()
+    return {"salon": {"name": name}, "owner_email": _mask_email(email)}
+
+
+@router.post(
+    "/integrations/gestion/connect",
+    response_model=ConnectOut,
+    dependencies=[Depends(_limit_connect)],
+)
+async def finish_connect(data: ConnectIn, db: DB) -> ConnectOut:
+    """Canjea el código por las claves. Si el salón ya estaba conectado, las rota."""
+    webhook_url = _validate_webhook_url(data.webhook_url)  # antes de gastar el código
+    salon_id = await gestion.use_connect_code(db, data.code)
+    if salon_id is None:
+        raise HTTPException(status.HTTP_410_GONE, INVALID_CODE)
+    integration = await db.scalar(
+        select(GestionIntegration).where(GestionIntegration.salon_id == salon_id)
+    )
+    if integration is None:
+        integration = GestionIntegration(salon_id=salon_id)
+        db.add(integration)
+    api_key, secret = gestion.new_credentials()
+    gestion.apply_credentials(integration, api_key, secret)
+    integration.webhook_url = webhook_url
+    integration.is_active = True
+    integration.last_error = None
+    await db.commit()
+    return ConnectOut(api_key=api_key, webhook_secret=secret)
+
+
 # ---------- API para Gestión ----------
 async def get_integration(
     db: DB, creds: HTTPAuthorizationCredentials | None = Depends(_bearer)
@@ -303,6 +436,7 @@ async def whoami(integration: Integration, db: DB) -> dict:
                 "name": s.name,
                 "duration_minutes": s.duration_minutes,
                 "price_cents": s.price_cents,
+                "external_ref": s.external_ref,
                 "is_active": s.is_active,
             }
             for s in services
@@ -332,6 +466,63 @@ async def map_staff(staff_id: uuid.UUID, data: StaffRefIn, integration: Integrat
     return {"id": str(member.id), "external_ref": member.external_ref}
 
 
+def _match(
+    rows: list, items: list[CatalogItem]
+) -> list[tuple[CatalogItem, Service | Staff | None]]:
+    """Une por `external_ref`; lo que todavía no lo tiene, por nombre sin distinguir mayúsculas."""
+    by_ref = {r.external_ref: r for r in rows if r.external_ref}
+    by_name: dict[str, list] = {}
+    # Con nombres repetidos se une primero el que está a la vista.
+    for r in sorted(rows, key=lambda r: not r.is_active):
+        if not r.external_ref:
+            by_name.setdefault(" ".join(r.name.split()).casefold(), []).append(r)
+    out = []
+    for item in items:
+        row = by_ref.get(item.external_ref)
+        if row is None and (same := by_name.get(item.name.casefold())):
+            row = same.pop(0)
+        out.append((item, row))
+    return out
+
+
+@router.put(f"{API}/catalog")
+async def sync_catalog(data: CatalogIn, integration: Integration, db: DB) -> dict:
+    """Copia servicios y profesionales de Gestión. Idempotente.
+
+    Lo nuevo se crea oculto y nada se publica solo: la dueña completa foto, categoría y quién
+    lo hace. Lo que no viene en la lista no se toca.
+    """
+    if not get_settings().gestion_catalog_enabled:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Catálogo todavía no disponible")
+    salon_id = integration.salon_id
+    # De a un catálogo por salón. NO KEY: no frena las reservas en curso.
+    await db.execute(select(Salon.id).where(Salon.id == salon_id).with_for_update(key_share=True))
+    created = {"services": 0, "staff": 0}
+    for model, items in ((Service, data.services), (Staff, data.staff)):
+        rows = list(await db.scalars(select(model).where(model.salon_id == salon_id)))
+        for item, row in _match(rows, items):
+            values = item.model_dump(exclude={"is_active"})
+            if row is None:
+                db.add(model(salon_id=salon_id, is_active=False, **values))
+                created["services" if model is Service else "staff"] += 1
+                continue
+            for key, value in values.items():
+                setattr(row, key, value)
+            if not item.is_active:
+                row.is_active = False
+    await db.commit()
+    return {"created": created}
+
+
+@router.put(f"{API}/subscription")
+async def set_access(data: AccessIn, integration: Integration, db: DB) -> dict:
+    """Hasta cuándo vale el abono del salón, que se cobra en Gestión."""
+    salon = await db.get(Salon, integration.salon_id)
+    salon.gestion_access_until = data.access_until
+    await db.commit()
+    return {"access_until": data.access_until}
+
+
 async def _resolve_staff(db: DB, salon_id: uuid.UUID, data: BlockIn) -> uuid.UUID | None:
     if data.staff_id:
         found = await db.scalar(
@@ -351,6 +542,24 @@ async def _resolve_staff(db: DB, salon_id: uuid.UUID, data: BlockIn) -> uuid.UUI
 def _reject_own_block(external_id: str) -> None:
     if external_id.startswith(OWN_BLOCK_PREFIX):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Id reservado para la app")
+
+
+@router.get(f"{API}/blocks")
+async def list_own_blocks(
+    integration: Integration, db: DB, date_from: AwareDatetime = Query(alias="from")
+) -> list[dict]:
+    """Todos los horarios que ocupó la dueña en la app, sin paginar: Gestión borra los que no
+    estén en la lista. No incluye los que envió Gestión."""
+    rows = await db.execute(
+        gestion.blocks_with_staff()
+        .where(
+            StaffBlock.salon_id == integration.salon_id,
+            StaffBlock.external_id.startswith(OWN_BLOCK_PREFIX),
+            StaffBlock.ends_at > date_from,
+        )
+        .order_by(StaffBlock.starts_at, StaffBlock.id)
+    )
+    return [gestion.block_payload(block, member) for block, member in rows]
 
 
 @router.put(f"{API}/blocks/{{external_id}}", response_model=BlockOut)
@@ -453,8 +662,9 @@ async def set_status_from_gestion(
     db: DB,
     background: BackgroundTasks,
 ) -> dict:
-    """Gestión marca un turno del marketplace como realizado, ausente o cancelado."""
-    if data.status not in (BookingStatus.completed, BookingStatus.no_show, BookingStatus.cancelled):
+    """Gestión confirma un turno de la app (seña a mano) o lo marca realizado, ausente o
+    cancelado."""
+    if data.status == BookingStatus.pending_deposit:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Estado no permitido")
     booking = await db.scalar(
         select(Booking)
@@ -473,15 +683,43 @@ async def set_status_from_gestion(
         )
     refund = data.status == BookingStatus.cancelled and await booking_rules.cancel(db, booking)
     booking.status = data.status
+    if data.status == BookingStatus.confirmed:
+        booking.hold_expires_at = None  # si no, se cancelaría al vencer la seña
     granted = data.status == BookingStatus.completed and await loyalty.grant_booking(db, booking)
     await db.commit()
     if granted:
         background.add_task(notifications.scratch_ready, booking.id)
+    if data.status == BookingStatus.confirmed:
+        background.add_task(notifications.booking_confirmed, booking.id)
     if data.status == BookingStatus.cancelled:
         background.add_task(notifications.booking_cancelled, booking.id, False)
     if refund:
         background.add_task(notifications.refund_needed, booking.id)
     return {"id": str(booking.id), "status": booking.status.value}
+
+
+@router.put(f"{API}/bookings/{{booking_id}}/collected")
+async def set_collected(
+    booking_id: uuid.UUID, data: CollectedIn, integration: Integration, db: DB
+) -> dict:
+    """Lo pagado por adelantado en el salón. Reemplaza el valor anterior: puede bajar.
+
+    No cambia `updated_at` ni avisa a Gestión, que ya lo sabe: evita un ida y vuelta.
+    """
+    found = await db.scalar(
+        update(Booking)
+        .where(Booking.id == booking_id, Booking.salon_id == integration.salon_id)
+        .values(
+            collected_cents=data.collected_cents,
+            settled=data.settled,
+            updated_at=Booking.updated_at,
+        )
+        .returning(Booking.id)
+    )
+    if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Turno no encontrado")
+    await db.commit()
+    return {"id": str(booking_id), **data.model_dump()}
 
 
 @router.put(f"{API}/bookings/{{booking_id}}/loyalty")
