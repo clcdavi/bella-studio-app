@@ -1,21 +1,15 @@
+import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
-import { colors, space } from '@/components/theme';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { Avatar } from '@/components/photo';
+import { Text } from '@/components/text';
+import { colors, MAX_WIDTH, radius, space } from '@/components/theme';
 import { WeekCalendar } from '@/components/week-calendar';
-import {
-  Body,
-  Button,
-  Card,
-  Chip,
-  EmptyState,
-  ErrorState,
-  Field,
-  Loading,
-  Muted,
-  Subtitle,
-} from '@/components/ui';
+import { Body, Button, Card, Chip, EmptyState, ErrorState, Field, Loading, Muted } from '@/components/ui';
 import { get, post } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { formatDateLong, formatDuration, formatMoney, formatTime } from '@/lib/format';
@@ -38,6 +32,7 @@ function notify(title: string, msg: string) {
 export default function BookScreen() {
   const { slug, serviceId } = useLocalSearchParams<{ slug: string; serviceId: string }>();
   const { user } = useAuth();
+  const insets = useSafeAreaInsets();
   const [picked, setPicked] = useState<string | null>(null);
   const [week, setWeek] = useState(0);
   const [staffId, setStaffId] = useState<string | null>(null);
@@ -133,40 +128,50 @@ export default function BookScreen() {
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg, paddingBottom: 120 }}>
-        <Card style={{ gap: 2 }}>
-          <Muted>{salon.name}</Muted>
-          <Subtitle>{service.name}</Subtitle>
-          <Muted>
-            {formatDuration(service.duration_minutes)} · {formatMoney(price?.price_cents)}
-            {price?.list_price_cents ? ` (antes ${formatMoney(price.list_price_cents)})` : ''}
-            {price?.deposit_cents ? ` · Seña ${formatMoney(price.deposit_cents)}` : ''}
-          </Muted>
+    <View style={{ flex: 1 }}>
+      <ScrollView contentContainerStyle={s.page}>
+        <Card style={s.summary}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Muted>{salon.name}</Muted>
+            <Body style={{ fontWeight: '600', fontSize: 16 }}>{service.name}</Body>
+            <Muted>
+              {formatDuration(service.duration_minutes)}
+              {price?.deposit_cents ? ` · Seña ${formatMoney(price.deposit_cents)}` : ''}
+            </Muted>
+          </View>
+          <View style={{ alignItems: 'flex-end' }}>
+            <Text style={s.price}>{formatMoney(price?.price_cents)}</Text>
+            {price?.list_price_cents ? (
+              <Muted style={{ textDecorationLine: 'line-through' }}>
+                {formatMoney(price.list_price_cents)}
+              </Muted>
+            ) : null}
+          </View>
         </Card>
 
         {salon.staff.length > 1 ? (
-          <View style={{ gap: space.sm }}>
-            <Body style={{ fontWeight: '600' }}>Profesional</Body>
+          <Card style={s.section}>
+            <Text style={s.label}>Profesional</Text>
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: space.sm }}>
-              <Chip
-                label="Cualquiera"
+              contentContainerStyle={{ gap: space.sm, flexGrow: 1 }}>
+              <StaffOption
+                name="Cualquiera"
                 selected={!staffId}
                 onPress={() => (setStaffId(null), setSlot(null))}
               />
               {salon.staff.map((m) => (
-                <Chip
+                <StaffOption
                   key={m.id}
-                  label={m.name}
+                  name={m.name}
+                  photo={m.photo_url}
                   selected={staffId === m.id}
                   onPress={() => (setStaffId(m.id), setSlot(null))}
                 />
               ))}
             </ScrollView>
-          </View>
+          </Card>
         ) : null}
 
         {availReq.loading && !availReq.data ? (
@@ -180,7 +185,7 @@ export default function BookScreen() {
             text="No hay horarios en las próximas 4 semanas."
           />
         ) : (
-          <>
+          <Card style={s.section}>
             <WeekCalendar
               days={days}
               week={week}
@@ -201,9 +206,7 @@ export default function BookScreen() {
                 if (!items.length) return null;
                 return (
                   <View key={p.label} style={{ gap: space.sm }}>
-                    <Muted style={{ fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.6 }}>
-                      {p.label}
-                    </Muted>
+                    <Text style={s.label}>{p.label}</Text>
                     <View style={s.grid}>
                       {items.map((sl) => (
                         <Chip
@@ -219,7 +222,7 @@ export default function BookScreen() {
                 );
               })
             )}
-          </>
+          </Card>
         )}
 
         {slot ? (
@@ -234,34 +237,96 @@ export default function BookScreen() {
         ) : null}
       </ScrollView>
 
-      <View style={s.footer}>
-        <Button
-          title={
-            slot
-              ? `${user ? 'Confirmar' : 'Ingresá para confirmar'} · ${formatTime(slot.starts_at, salon.timezone)}`
-              : 'Elegí un horario'
-          }
-          disabled={!slot}
-          loading={saving}
-          onPress={confirm}
-        />
+      <View style={[s.footer, { paddingBottom: Math.max(insets.bottom, space.lg) }]}>
+        <View style={s.footerInner}>
+          <Button
+            title={
+              slot
+                ? `${user ? 'Confirmar' : 'Ingresá para confirmar'} · ${formatTime(slot.starts_at, salon.timezone)}`
+                : 'Elegí un horario'
+            }
+            disabled={!slot}
+            loading={saving}
+            onPress={confirm}
+          />
+        </View>
       </View>
     </View>
   );
 }
 
+function StaffOption({
+  name,
+  photo,
+  selected,
+  onPress,
+}: {
+  name: string;
+  photo?: string | null;
+  selected: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      style={[s.staff, selected && { backgroundColor: colors.blush }]}>
+      {photo === undefined ? (
+        <View style={s.anyone}>
+          <Ionicons name="people-outline" size={20} color={colors.text} />
+        </View>
+      ) : (
+        <Avatar uri={photo} name={name} />
+      )}
+      <Text numberOfLines={1} style={s.staffName}>
+        {name}
+      </Text>
+    </Pressable>
+  );
+}
+
 const s = StyleSheet.create({
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  slot: { width: '22.5%', minWidth: 0 },
-  footer: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
+  page: {
+    width: '100%',
+    maxWidth: MAX_WIDTH,
+    alignSelf: 'center',
     padding: space.lg,
-    paddingBottom: space.xl,
+    paddingTop: space.sm,
+    paddingBottom: 130,
+    gap: space.md,
+  },
+  summary: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  price: { fontSize: 21, fontWeight: '400', letterSpacing: -0.5, color: colors.text },
+  section: { padding: space.md, gap: space.md },
+  label: { fontSize: 13, fontWeight: '500', color: colors.textMuted },
+  staff: {
+    flexGrow: 1,
+    minWidth: 92,
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: space.md,
+    paddingHorizontal: space.sm,
+    borderRadius: radius.md,
+    backgroundColor: colors.primarySoft,
+  },
+  staffName: { fontSize: 13, fontWeight: '600', color: colors.text },
+  anyone: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: colors.surface,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  slot: { width: '22.5%', minWidth: 0, paddingHorizontal: 0 },
+  footer: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: space.lg },
+  footerInner: {
+    width: '100%',
+    maxWidth: MAX_WIDTH - space.lg * 2,
+    alignSelf: 'center',
+    borderRadius: radius.pill,
+    backgroundColor: colors.background,
   },
 });

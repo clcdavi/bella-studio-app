@@ -1,8 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 
+import { Text } from '@/components/text';
 import { colors, radius, space } from '@/components/theme';
 import { Badge, Body, Button, Card, ErrorState, Field, Loading, Muted, Subtitle } from '@/components/ui';
 import { del, get, patch, post } from '@/lib/api';
@@ -124,9 +125,7 @@ export default function GestionIntegration() {
   }
 
   return (
-    <ScrollView
-      style={{ backgroundColor: colors.background }}
-      contentContainerStyle={{ padding: space.lg, gap: space.lg }}>
+    <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg }}>
       <Stack.Screen options={{ title: 'Bella Studio Gestión' }} />
       <Card style={{ gap: space.md }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>

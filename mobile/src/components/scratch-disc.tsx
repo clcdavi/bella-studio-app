@@ -1,9 +1,10 @@
 import { Image } from 'expo-image';
 import { type ReactNode, useRef, useState } from 'react';
-import { type GestureResponderEvent, StyleSheet, Text, View } from 'react-native';
+import { type GestureResponderEvent, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Defs, Image as SvgImage, Mask, Path } from 'react-native-svg';
 
 import { DISC, discBox } from './loyalty-card';
+import { Text } from './text';
 
 const RADIUS = 104;
 const BRUSH = 46;

@@ -1,7 +1,7 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { ScrollView } from 'react-native';
 
-import { colors, space } from '@/components/theme';
+import { space } from '@/components/theme';
 import { Card, Divider, ErrorState, Loading, Muted, SwitchRow } from '@/components/ui';
 import { get, put } from '@/lib/api';
 import { errMsg, notify } from '@/lib/notify';
@@ -39,9 +39,7 @@ export default function Visibility() {
   }
 
   return (
-    <ScrollView
-      style={{ backgroundColor: colors.background }}
-      contentContainerStyle={{ padding: space.lg, gap: space.md }}>
+    <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md }}>
       <Stack.Screen options={{ title: 'Qué ven los clientes' }} />
       <Muted>Elegí qué datos de tu salón se muestran en la app. Los cambios se guardan al instante.</Muted>
       <Card style={{ paddingVertical: space.xs }}>

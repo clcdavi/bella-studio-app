@@ -110,9 +110,7 @@ function StaffForm({
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Stack.Screen options={{ title: member ? member.name : 'Nueva profesional' }} />
-      <ScrollView
-        style={{ backgroundColor: colors.background }}
-        contentContainerStyle={{ padding: space.lg, paddingBottom: 48 }}>
+      <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: 48 }}>
         <Field label="Nombre" value={name} onChangeText={setName} placeholder="Ej: Ana" />
         <SwitchRow
           label="Activa"

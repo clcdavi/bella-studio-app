@@ -110,9 +110,7 @@ function ServiceForm({ salonId, service }: { salonId: string; service: OwnerServ
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Stack.Screen options={{ title: service ? 'Editar servicio' : 'Nuevo servicio' }} />
-      <ScrollView
-        style={{ backgroundColor: colors.background }}
-        contentContainerStyle={{ padding: space.lg, paddingBottom: 48 }}>
+      <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: 48 }}>
         <Field
           label="Nombre"
           value={form.name}

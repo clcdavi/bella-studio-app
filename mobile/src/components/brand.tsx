@@ -1,20 +1,21 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet } from 'react-native';
 
+import { Text } from './text';
 import { colors } from './theme';
 
 /** Marca de la app: "Bella Studio App". */
-export function Wordmark({ size = 34 }: { size?: number }) {
+export function Wordmark({ size = 30 }: { size?: number }) {
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'baseline' }} accessibilityRole="header">
-      <Text style={[s.text, { fontSize: size }]}>Bella Studio</Text>
-      <Text style={[s.text, s.app, { fontSize: size }]}> App</Text>
-      <View style={[s.dot, { width: size * 0.22, height: size * 0.22, borderRadius: size }]} />
-    </View>
+    <Text
+      accessibilityRole="header"
+      numberOfLines={1}
+      adjustsFontSizeToFit
+      style={[s.text, { fontSize: size, lineHeight: size * 1.3 }]}>
+      Bella Studio App<Text style={{ color: colors.accent, fontWeight: '700', fontSize: size }}>.</Text>
+    </Text>
   );
 }
 
 const s = StyleSheet.create({
-  text: { fontWeight: '800', color: colors.text, letterSpacing: -1.2 },
-  app: { color: colors.accent },
-  dot: { backgroundColor: colors.accent, marginLeft: 3 },
+  text: { fontWeight: '300', color: colors.text, letterSpacing: -1.2, flexShrink: 1 },
 });

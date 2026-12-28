@@ -61,9 +61,7 @@ export default function Payments() {
   }
 
   return (
-    <ScrollView
-      style={{ backgroundColor: colors.background }}
-      contentContainerStyle={{ padding: space.lg, gap: space.lg }}>
+    <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg }}>
       <Stack.Screen options={{ title: 'Cobro de señas' }} />
       <Card style={{ gap: space.md }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>

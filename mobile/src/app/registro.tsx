@@ -38,9 +38,7 @@ export default function Register() {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView
-        style={{ backgroundColor: colors.background }}
-        contentContainerStyle={{ padding: space.lg }}>
+      <ScrollView contentContainerStyle={{ padding: space.lg }}>
         <Body style={{ fontWeight: '600', marginBottom: space.sm }}>¿Cómo vas a usar Bella Studio?</Body>
         <View style={{ flexDirection: 'row', gap: space.sm, marginBottom: space.lg }}>
           <Chip label="Quiero reservar" selected={role === 'client'} onPress={() => setRole('client')} />

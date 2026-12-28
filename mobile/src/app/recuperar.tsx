@@ -48,10 +48,7 @@ export default function ResetPassword() {
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView
-        style={{ backgroundColor: colors.background }}
-        contentContainerStyle={{ padding: space.lg }}
-        keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={{ padding: space.lg }} keyboardShouldPersistTaps="handled">
         <Body style={{ marginBottom: space.lg }}>
           {sent
             ? `Si ${email.trim()} tiene cuenta, te enviamos un código. Vence en 15 minutos. Mirá también en spam.`

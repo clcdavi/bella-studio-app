@@ -1,8 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { FlatList, Linking, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Linking, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 
+import { Text } from '@/components/text';
 import { colors, radius, space } from '@/components/theme';
 import { Badge, Body, Button, Card, EmptyState, ErrorState, Loading, Muted } from '@/components/ui';
 import { get, patch } from '@/lib/api';
@@ -64,7 +65,7 @@ export default function Agenda() {
   const total = active.reduce((sum, b) => sum + b.price_cents, 0);
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background }}>
+    <View style={{ flex: 1 }}>
       <Stack.Screen options={{ title: 'Agenda' }} />
       <View style={s.nav}>
         <Pressable onPress={() => setOffset(offset - 1)} style={s.arrow} accessibilityLabel="Día anterior">
@@ -174,21 +175,19 @@ const s = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: space.lg,
     paddingVertical: space.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-    backgroundColor: colors.surface,
   },
   arrow: {
-    width: 36,
-    height: 36,
+    width: 44,
+    height: 44,
+    backgroundColor: colors.surface,
     borderRadius: radius.pill,
     borderWidth: 1,
     borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  day: { fontSize: 16, fontWeight: '700', color: colors.text },
-  time: { fontSize: 18, fontWeight: '700', color: colors.text, letterSpacing: -0.3 },
+  day: { fontSize: 17, fontWeight: '500', color: colors.text },
+  time: { fontSize: 20, fontWeight: '400', color: colors.text, letterSpacing: -0.3 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.sm },
-  action: { flexGrow: 1, minHeight: 40 },
+  action: { flexGrow: 1, minHeight: 44 },
 });

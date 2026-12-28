@@ -2,7 +2,8 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
-import { colors, space } from '@/components/theme';
+import { useTabBarSpace } from '@/components/tab-bar';
+import { space } from '@/components/theme';
 import {
   Badge,
   Button,
@@ -41,6 +42,7 @@ export default function MySalon() {
 
 function CreateSalon({ onCreated }: { onCreated: (s: OwnerSalon) => void }) {
   const [name, setName] = useState('');
+  const tabBarSpace = useTabBarSpace();
   const [loading, setLoading] = useState(false);
   async function create() {
     setLoading(true);
@@ -59,9 +61,7 @@ function CreateSalon({ onCreated }: { onCreated: (s: OwnerSalon) => void }) {
     }
   }
   return (
-    <ScrollView
-      style={{ backgroundColor: colors.background }}
-      contentContainerStyle={{ padding: space.lg, gap: space.lg }}>
+    <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: tabBarSpace, gap: space.lg }}>
       <View style={{ gap: space.xs }}>
         <Subtitle>Sumá tu salón a Bella Studio</Subtitle>
         <Muted>Cargá tus servicios y empezá a recibir turnos. Podés completar el resto después.</Muted>
@@ -80,6 +80,7 @@ function CreateSalon({ onCreated }: { onCreated: (s: OwnerSalon) => void }) {
 function Dashboard({ salon, onChange }: { salon: OwnerSalon; onChange: (s: OwnerSalon) => void }) {
   const [saving, setSaving] = useState(false);
   const base = `/panel/${salon.id}` as const;
+  const tabBarSpace = useTabBarSpace();
 
   async function togglePublish(value: boolean) {
     setSaving(true);
@@ -93,9 +94,7 @@ function Dashboard({ salon, onChange }: { salon: OwnerSalon; onChange: (s: Owner
   }
 
   return (
-    <ScrollView
-      style={{ backgroundColor: colors.background }}
-      contentContainerStyle={{ padding: space.lg, gap: space.lg }}>
+    <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: tabBarSpace, gap: space.lg }}>
       <Card style={{ gap: space.sm }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <Subtitle style={{ flex: 1 }}>{salon.name}</Subtitle>
@@ -122,58 +121,58 @@ function Dashboard({ salon, onChange }: { salon: OwnerSalon; onChange: (s: Owner
 
       <Card style={{ paddingVertical: space.xs }}>
         <MenuRow
-          icon="calendar"
+          icon="calendar-outline"
           label="Agenda"
           hint="Turnos del día, señas y asistencia"
           onPress={() => router.push(`${base}/agenda`)}
         />
         <Divider />
         <MenuRow
-          icon="pricetags"
+          icon="pricetags-outline"
           label="Servicios"
           hint="Precios, duración, seña y fotos"
           onPress={() => router.push(`${base}/servicios`)}
         />
         <Divider />
         <MenuRow
-          icon="people"
+          icon="people-outline"
           label="Equipo y horarios"
           hint="Quién atiende y cuándo"
           onPress={() => router.push(`${base}/equipo`)}
         />
         <Divider />
-        <MenuRow icon="megaphone" label="Promos" onPress={() => router.push(`${base}/promos`)} />
+        <MenuRow icon="megaphone-outline" label="Promos" onPress={() => router.push(`${base}/promos`)} />
         <Divider />
         <MenuRow
-          icon="gift"
+          icon="gift-outline"
           label="Tarjeta de premios"
           hint="Tus clientas raspan un círculo por visita"
           onPress={() => router.push(`${base}/premios`)}
         />
         <Divider />
         <MenuRow
-          icon="card"
+          icon="card-outline"
           label="Cobro de señas"
           hint="Vinculá Mercado Pago"
           onPress={() => router.push(`${base}/pagos`)}
         />
         <Divider />
         <MenuRow
-          icon="sync"
+          icon="sync-outline"
           label="Bella Studio Gestión"
           hint="Sincronizá turnos con tu sistema"
           onPress={() => router.push(`${base}/gestion`)}
         />
         <Divider />
         <MenuRow
-          icon="storefront"
+          icon="storefront-outline"
           label="Perfil y contacto"
           hint="Fotos, dirección, WhatsApp, seña"
           onPress={() => router.push(`${base}/perfil`)}
         />
         <Divider />
         <MenuRow
-          icon="eye"
+          icon="eye-outline"
           label="Qué ven los clientes"
           hint="Mostrá u ocultá cada dato"
           onPress={() => router.push(`${base}/visibilidad`)}

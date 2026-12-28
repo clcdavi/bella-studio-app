@@ -23,7 +23,6 @@ export default function Rewards() {
   if (!salon.data) return <Loading />;
   return (
     <ScrollView
-      style={{ backgroundColor: colors.background }}
       contentContainerStyle={{ padding: space.lg, gap: space.lg }}
       keyboardShouldPersistTaps="handled">
       <Stack.Screen options={{ title: 'Tarjeta de premios' }} />
