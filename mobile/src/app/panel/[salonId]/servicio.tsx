@@ -45,6 +45,7 @@ function ServiceForm({ salonId, service }: { salonId: string; service: OwnerServ
   const [uploading, setUploading] = useState(false);
   const set = (k: keyof typeof form) => (v: string | boolean) => setForm((f) => ({ ...f, [k]: v }));
   const base = `/owner/salons/${salonId}/services`;
+  const locked = !!service?.from_gestion;
 
   async function save() {
     const duration = Number(form.duration);
@@ -55,12 +56,15 @@ function ServiceForm({ salonId, service }: { salonId: string; service: OwnerServ
     if (deposit !== null && (!Number.isInteger(deposit) || deposit < 0 || deposit > 100))
       return notify('Seña: de 0 a 100 %');
     setSaving(true);
-    const body = {
+    const own = {
       name: form.name.trim(),
-      description: form.description.trim() || null,
-      category: form.category || null,
       duration_minutes: duration,
       price_cents: Math.round(price * 100),
+    };
+    const body = {
+      ...(locked ? {} : own),
+      description: form.description.trim() || null,
+      category: form.category || null,
       deposit_percent: deposit,
       is_active: form.is_active,
     };
@@ -116,6 +120,7 @@ function ServiceForm({ salonId, service }: { salonId: string; service: OwnerServ
           value={form.name}
           onChangeText={set('name')}
           placeholder="Ej: Esmaltado semipermanente"
+          editable={!locked}
         />
         <Muted style={{ marginBottom: space.xs, fontWeight: '600' }}>Categoría</Muted>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginBottom: space.md }}>
@@ -136,6 +141,7 @@ function ServiceForm({ salonId, service }: { salonId: string; service: OwnerServ
               onChangeText={set('price')}
               keyboardType="decimal-pad"
               placeholder="15000"
+              editable={!locked}
             />
           </View>
           <View style={{ flex: 1 }}>
@@ -144,9 +150,13 @@ function ServiceForm({ salonId, service }: { salonId: string; service: OwnerServ
               value={form.duration}
               onChangeText={set('duration')}
               keyboardType="number-pad"
+              editable={!locked}
             />
           </View>
         </View>
+        {locked ? (
+          <Muted style={{ marginBottom: space.md }}>Nombre, precio y duración se cambian en Gestión.</Muted>
+        ) : null}
         <Field
           label="Seña % (vacío = la del salón)"
           value={form.deposit}

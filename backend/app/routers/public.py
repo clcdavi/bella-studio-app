@@ -10,6 +10,7 @@ from sqlalchemy.orm import selectinload
 
 from app.deps import DB
 from app.models import Salon, Service
+from app.routers.bookings import salons_with_online_deposit
 from app.schemas import DayAvailability, PublicSalon, PublicSalonSummary, Slot
 from app.services.availability import available_slots
 from app.services.geo import distance_km_expr
@@ -127,7 +128,9 @@ async def list_salons(
 async def get_salon(slug: str, db: DB) -> PublicSalon:
     salon = await load_public_salon(db, slug)
     today = datetime.now(ZoneInfo(salon.timezone)).date()
-    return public_salon(salon, today)
+    out = public_salon(salon, today)
+    out.online_payment = salon.id in await salons_with_online_deposit(db, {salon.id})
+    return out
 
 
 @router.get("/{slug}/services/{service_id}/slots", response_model=list[Slot])

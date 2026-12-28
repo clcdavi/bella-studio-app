@@ -45,11 +45,7 @@ export default function Payments() {
 
   async function disconnect() {
     if (
-      !(await confirmAsync(
-        'Desvincular Mercado Pago',
-        'Los clientes no podrán pagar la seña online.',
-        'Desvincular',
-      ))
+      !(await confirmAsync('Desvincular Mercado Pago', 'Los clientes no podrán pagar online.', 'Desvincular'))
     )
       return;
     try {
@@ -62,13 +58,13 @@ export default function Payments() {
 
   return (
     <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.lg }}>
-      <Stack.Screen options={{ title: 'Cobro de señas' }} />
+      <Stack.Screen options={{ title: 'Cobro online' }} />
       <Card style={{ gap: space.md }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
           <Ionicons name="card-outline" size={28} color={colors.text} />
           <View style={{ flex: 1 }}>
             <Subtitle>Mercado Pago</Subtitle>
-            <Muted>La seña se acredita directo en tu cuenta.</Muted>
+            <Muted>La seña o el total se acreditan directo en tu cuenta.</Muted>
           </View>
           <Badge
             label={data.connected ? 'Vinculado' : 'Sin vincular'}
@@ -88,7 +84,7 @@ export default function Payments() {
       </Card>
       <Muted>
         {data.available && data.connected
-          ? 'Cómo funciona: el cliente reserva y tiene 30 minutos para pagar la seña. Al acreditarse, el turno se confirma solo. Si no paga, el horario se libera.'
+          ? 'Cómo funciona: el cliente reserva y tiene 30 minutos para pagar la seña o el total. Al acreditarse, el turno se confirma solo. Si no paga, el horario se libera. El resto puede pagarlo después desde Mis turnos.'
           : 'Cómo funciona: coordinás la seña con el cliente y tocás “Seña recibida” en la Agenda. Tenés 24 horas (o hasta el turno, si es antes); después el horario se libera.'}{' '}
         Configurá el % de seña en Perfil y contacto.
       </Muted>

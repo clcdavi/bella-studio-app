@@ -61,7 +61,8 @@ def _out(row) -> AdminSalonOut:
         active_services=services,
         upcoming_bookings=bookings,
         subscription_status=sub.status if sub else None,
-        access_until=sub.access_until if sub else None,
+        access_until=salon.gestion_access_until or (sub.access_until if sub else None),
+        access_expired=salon.access_expired,
     )
 
 

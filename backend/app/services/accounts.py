@@ -21,6 +21,7 @@ from app.models import (
     ACTIVE_BOOKING_STATUSES,
     Booking,
     BookingStatus,
+    GestionConnectCode,
     GestionIntegration,
     LoyaltyCredit,
     LoyaltyVisit,
@@ -258,7 +259,13 @@ async def _close_salons(db: AsyncSession, salons: list[Salon]) -> None:
     service_ids = select(Service.id).where(Service.salon_id.in_(ids))
     await db.execute(delete(StaffSchedule).where(StaffSchedule.staff_id.in_(staff_ids)))
     await db.execute(delete(ServicePhoto).where(ServicePhoto.service_id.in_(service_ids)))
-    for model in (Promotion, StaffBlock, MercadoPagoAccount, GestionIntegration):
+    for model in (
+        Promotion,
+        StaffBlock,
+        MercadoPagoAccount,
+        GestionIntegration,
+        GestionConnectCode,
+    ):
         await db.execute(delete(model).where(model.salon_id.in_(ids)))
     await db.execute(
         update(Staff)

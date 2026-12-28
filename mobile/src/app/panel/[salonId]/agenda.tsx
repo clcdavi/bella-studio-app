@@ -74,7 +74,7 @@ export default function Agenda() {
     try {
       const updated = await patch<BookingDetail>(`/owner/salons/${salonId}/bookings/${b.id}`, { status });
       setData((data ?? []).map((x) => (x.id === b.id ? { ...x, ...updated } : x)));
-      if (status === 'cancelled') reload(); // trae si hay que devolver la seña
+      if (status === 'cancelled' || status === 'confirmed') reload(); // trae los pagos al día
     } catch (e) {
       notify('No se pudo actualizar', errMsg(e));
     } finally {
@@ -158,12 +158,12 @@ export default function Agenda() {
                   Seña {formatMoney(b.deposit_cents)} sin confirmar
                 </Muted>
               ) : null}
-              {b.payment_status === 'approved' ? (
-                <Muted style={{ color: colors.success }}>Seña pagada con Mercado Pago</Muted>
+              {b.status !== 'pending_deposit' && b.status !== 'cancelled' ? (
+                <PaymentLine booking={b} />
               ) : null}
               {b.payment_status === 'refund_needed' ? (
                 <Muted style={{ color: colors.danger }}>
-                  Turno cancelado con seña paga. Devolvela desde Mercado Pago.
+                  Turno cancelado con un pago hecho. Devolvelo desde Mercado Pago.
                 </Muted>
               ) : null}
               {b.client_notes ? <Muted>“{b.client_notes}”</Muted> : null}
@@ -215,6 +215,28 @@ export default function Agenda() {
         />
       )}
     </View>
+  );
+}
+
+function PaymentLine({ booking: b }: { booking: BookingDetail }) {
+  if (b.settled) return <Muted style={{ color: colors.success }}>Cobrado</Muted>;
+  const advance = b.paid_cents + b.collected_cents;
+  if (!advance) return null;
+  const extra = advance - b.price_cents;
+  const parts = [
+    b.paid_cents ? `Mercado Pago ${formatMoney(b.paid_cents)}` : null,
+    b.collected_cents ? `En el salón ${formatMoney(b.collected_cents)}` : null,
+  ].filter(Boolean);
+  return (
+    <>
+      <Muted style={{ color: colors.success }}>
+        {parts.join(' · ')}
+        {b.due_cents ? ` · Falta ${formatMoney(b.due_cents)}` : ' · Pagado'}
+      </Muted>
+      {extra > 0 ? (
+        <Muted style={{ color: colors.danger }}>Pagó {formatMoney(extra)} de más. Devolvelo.</Muted>
+      ) : null}
+    </>
   );
 }
 

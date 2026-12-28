@@ -1,13 +1,14 @@
-"""Seña online con Mercado Pago: vinculación del salón, cobro y webhook."""
+"""Cobro online con Mercado Pago (seña, total o resto): vinculación, pago y webhook."""
 
 import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from html import escape
+from typing import Literal, NamedTuple
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response, status
 from fastapi.responses import HTMLResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
@@ -21,6 +22,7 @@ from app.models import (
     PaymentStatus,
     Staff,
 )
+from app.schemas import PayIn
 from app.services import gestion, notifications, subscriptions
 from app.services import mercadopago as mp
 
@@ -114,25 +116,43 @@ async def mp_oauth_callback(db: DB, code: str | None = None, state: str | None =
     scheme = get_settings().app_scheme
     return _page(
         "¡Mercado Pago vinculado!",
-        "Tus clientes ya pueden pagar la seña online.",
+        "Tus clientes ya pueden pagar online.",
         f"{scheme}://mi-salon",
     )
 
 
-# ---------- Pago de seña (cliente) ----------
+# ---------- Pago (cliente) ----------
 @router.post("/me/bookings/{booking_id}/deposit")
 async def pay_deposit(booking_id: uuid.UUID, user: CurrentUser, db: DB) -> dict:
+    """Igual que `/pay` con la seña. Lo usan las versiones anteriores de la app."""
+    return await pay(booking_id, PayIn(kind="deposit"), user, db)
+
+
+@router.post("/me/bookings/{booking_id}/pay")
+async def pay(booking_id: uuid.UUID, data: PayIn, user: CurrentUser, db: DB) -> dict:
+    """Enlace para pagar la seña o todo lo que falta. El monto se calcula siempre acá."""
     _require_mp()
     booking = await db.scalar(
         select(Booking)
         .where(Booking.id == booking_id, Booking.client_id == user.id)
-        .options(selectinload(Booking.salon), selectinload(Booking.service))
+        .options(
+            selectinload(Booking.salon),
+            selectinload(Booking.service),
+            selectinload(Booking.payments),
+        )
     )
     if booking is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Turno no encontrado")
     now = datetime.now(UTC)
-    if booking.status != BookingStatus.pending_deposit or not booking.deposit_cents:
+    pending = booking.status == BookingStatus.pending_deposit
+    if data.kind == "deposit" and not (pending and booking.deposit_cents):
         raise HTTPException(status.HTTP_409_CONFLICT, "Este turno no tiene seña pendiente")
+    if not pending and booking.status != BookingStatus.confirmed:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Este turno no se puede pagar")
+    due = booking.due_cents
+    amount = min(booking.deposit_cents, due) if data.kind == "deposit" else due
+    if amount <= 0:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Este turno ya está pago")
     if booking.hold_expires_at and booking.hold_expires_at <= now:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "La reserva venció. Elegí el horario de nuevo."
@@ -141,14 +161,22 @@ async def pay_deposit(booking_id: uuid.UUID, user: CurrentUser, db: DB) -> dict:
         select(MercadoPagoAccount).where(MercadoPagoAccount.salon_id == booking.salon_id)
     )
     if account is None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Este salón coordina la seña por WhatsApp")
+        raise HTTPException(status.HTTP_409_CONFLICT, "Este salón coordina el pago por WhatsApp")
+    label = (
+        "Seña" if data.kind == "deposit" else "Total" if amount == booking.price_cents else "Resto"
+    )
+    # Un enlace olvidado no debe cobrarse cuando el salón ya cobró en persona.
+    expires_at = booking.hold_expires_at or now + timedelta(
+        minutes=get_settings().deposit_hold_minutes
+    )
     try:
         token = await mp.access_token(db, account)
-        pref = await mp.create_deposit_preference(
+        pref = await mp.create_preference(
             token,
             booking,
-            f"Seña {booking.service.name} - {booking.salon.name}",
-            str(booking.salon_id),
+            f"{label} {booking.service.name} - {booking.salon.name}",
+            amount,
+            expires_at,
         )
     except mp.MercadoPagoError as exc:
         log.warning("Preferencia MP falló: %s", exc)
@@ -159,7 +187,7 @@ async def pay_deposit(booking_id: uuid.UUID, user: CurrentUser, db: DB) -> dict:
         Payment(
             booking_id=booking.id,
             preference_id=pref.get("id"),
-            amount_cents=booking.deposit_cents,
+            amount_cents=amount,
             status=PaymentStatus.pending,
         )
     )
@@ -172,7 +200,7 @@ async def pay_deposit(booking_id: uuid.UUID, user: CurrentUser, db: DB) -> dict:
 async def mp_return(result: str = "pending"):
     scheme = get_settings().app_scheme
     texts = {
-        "success": ("¡Seña pagada!", "Tu turno queda confirmado en unos segundos."),
+        "success": ("¡Pago recibido!", "En unos segundos lo ves en Mis turnos."),
         "pending": ("Pago en proceso", "Te avisamos cuando se acredite."),
         "failure": ("El pago no se completó", "Podés intentarlo de nuevo desde Mis turnos."),
     }
@@ -227,13 +255,16 @@ async def mp_webhook(request: Request, db: DB, background: BackgroundTasks):
     except mp.MercadoPagoError:
         # 5xx: Mercado Pago reintenta más tarde.
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Reintentar") from None
-    result = await apply_payment(db, salon_id, payment_data)
-    if result:
-        booking_id, confirmed = result
-        background.add_task(
-            notifications.booking_confirmed if confirmed else notifications.refund_needed,
-            booking_id,
-        )
+    news = await apply_payment(db, salon_id, payment_data)
+    if news:
+        if news.kind == "refund":
+            background.add_task(notifications.refund_needed, news.booking_id)
+        elif news.kind == "confirmed":
+            background.add_task(notifications.booking_confirmed, news.booking_id)
+        else:
+            background.add_task(notifications.payment_received, news.booking_id, news.amount_cents)
+        if news.kind != "refund" and news.excess_cents:
+            background.add_task(notifications.overpaid, news.booking_id, news.excess_cents)
     return {"ok": True}
 
 
@@ -251,9 +282,18 @@ async def _slot_is_free(db: DB, booking: Booking) -> bool:
     )
 
 
-async def apply_payment(db: DB, salon_id: uuid.UUID, data: dict) -> tuple[uuid.UUID, bool] | None:
-    """Aplica el estado del pago. Si hay algo nuevo que avisar devuelve (turno, confirmado);
-    confirmado=False significa que el salón debe devolver la seña."""
+class PaymentNews(NamedTuple):
+    """Un pago recién acreditado."""
+
+    booking_id: uuid.UUID
+    # confirmed: confirmó el turno · paid: se sumó a uno ya confirmado · refund: hay que devolverlo
+    kind: Literal["confirmed", "paid", "refund"]
+    amount_cents: int
+    excess_cents: int  # lo que pagó por encima de lo que faltaba
+
+
+async def apply_payment(db: DB, salon_id: uuid.UUID, data: dict) -> PaymentNews | None:
+    """Aplica el estado del pago. Devuelve algo solo la primera vez que se acredita."""
     try:
         booking_id = uuid.UUID(str(data.get("external_reference", "")))
     except ValueError:
@@ -261,10 +301,12 @@ async def apply_payment(db: DB, salon_id: uuid.UUID, data: dict) -> tuple[uuid.U
     booking = await db.scalar(
         select(Booking)
         .where(Booking.id == booking_id, Booking.salon_id == salon_id)
+        .options(selectinload(Booking.payments))
         .with_for_update()
     )
     if booking is None:
         return None
+    due_before = booking.due_cents
     mp_id = str(data.get("id"))
     new_status = MP_STATUS.get(data.get("status", ""), PaymentStatus.pending)
     payment = await db.scalar(select(Payment).where(Payment.provider_payment_id == mp_id))
@@ -277,27 +319,36 @@ async def apply_payment(db: DB, salon_id: uuid.UUID, data: dict) -> tuple[uuid.U
         payment.provider_payment_id = mp_id
         db.add(payment)
     payment.raw = {k: data.get(k) for k in ("id", "status", "status_detail", "transaction_amount")}
-    was_refund = payment.status == PaymentStatus.refund_needed
+    if payment.approved_at:
+        # Aviso repetido: no reactiva, no vuelve a avisar ni pisa «hay que devolverlo».
+        if new_status == PaymentStatus.refunded:
+            payment.status = new_status
+        await db.commit()
+        return None
     payment.status = new_status
-
+    if data.get("transaction_amount") is not None:
+        # Lo cobrado de verdad: pudo pagar un enlace anterior, por otro monto.
+        payment.amount_cents = round(float(data["transaction_amount"]) * 100)
     await db.flush()
 
     if new_status != PaymentStatus.approved:
         await db.commit()
         return None
-    was_confirmed = booking.status == BookingStatus.confirmed
+    payment.approved_at = datetime.now(UTC)
+    amount = payment.amount_cents
+    kind = "paid"
     if booking.status == BookingStatus.pending_deposit:
         booking.status = BookingStatus.confirmed
         booking.hold_expires_at = None
+        kind = "confirmed"
     elif booking.status == BookingStatus.cancelled:
+        kind = "refund"
         released_by_system = bool(
             booking.hold_expires_at
             and booking.cancelled_at
             and booking.cancelled_at >= booking.hold_expires_at
         )
-        if not released_by_system or not await _slot_is_free(db, booking):
-            payment.status = PaymentStatus.refund_needed
-        else:
+        if released_by_system and await _slot_is_free(db, booking):
             # La reserva venció antes de acreditarse el pago: se reactiva si sigue libre.
             try:
                 async with db.begin_nested():
@@ -305,14 +356,14 @@ async def apply_payment(db: DB, salon_id: uuid.UUID, data: dict) -> tuple[uuid.U
                     booking.cancelled_at = None
                     await db.flush()
                 booking.hold_expires_at = None
+                kind = "confirmed"
             except IntegrityError:
                 await db.refresh(booking)
-                payment.status = PaymentStatus.refund_needed
-    if not was_confirmed and booking.status == BookingStatus.confirmed:
-        await gestion.enqueue(db, booking)
+        if kind == "refund":
+            payment.status = PaymentStatus.refund_needed
+    # Cada pago cuenta como un cambio del turno, aunque su estado siga igual: así Gestión lo
+    # recibe. `clock_timestamp` y no `now`: esta transacción pudo esperar a otra más nueva.
+    booking.updated_at = func.clock_timestamp()
+    await gestion.enqueue(db, booking)
     await db.commit()
-    if not was_confirmed and booking.status == BookingStatus.confirmed:
-        return booking.id, True
-    if payment.status == PaymentStatus.refund_needed and not was_refund:
-        return booking.id, False
-    return None
+    return PaymentNews(booking_id, kind, amount, max(amount - due_before, 0))

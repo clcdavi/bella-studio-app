@@ -2,7 +2,7 @@
 
 import enum
 import uuid
-from datetime import date, datetime, time
+from datetime import UTC, date, datetime, time
 
 from sqlalchemy import (
     Boolean,
@@ -140,6 +140,9 @@ class Salon(Timestamped, Base):
     loyalty_prize: Mapped[str | None] = mapped_column(String(120))
     # Fondo propio de la tarjeta (con el logo). Vacío = fondo genérico con el nombre.
     loyalty_art_url: Mapped[str | None] = mapped_column(String(500))
+    # Hasta cuándo vale el abono que se paga en Gestión. Vacío = sin límite. Se conserva al
+    # desvincular: desconectarse no es una forma de no pagar.
+    gestion_access_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     owner: Mapped[User] = relationship(back_populates="salons")
     services: Mapped[list["Service"]] = relationship(
@@ -155,6 +158,11 @@ class Salon(Timestamped, Base):
     __table_args__ = (
         CheckConstraint("default_deposit_percent BETWEEN 0 AND 100", name="deposit_percent_range"),
     )
+
+    @property
+    def access_expired(self) -> bool:
+        until = self.gestion_access_until
+        return until is not None and until <= datetime.now(UTC)
 
 
 staff_services = Table(
@@ -181,6 +189,8 @@ class Service(Timestamped, Base):
     deposit_percent: Mapped[int | None] = mapped_column(SmallInteger)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     position: Mapped[int] = mapped_column(SmallInteger, default=0)
+    # Id del servicio en Bella Studio Gestión (integración opcional).
+    external_ref: Mapped[str | None] = mapped_column(String(64))
 
     salon: Mapped[Salon] = relationship(back_populates="services")
     photos: Mapped[list["ServicePhoto"]] = relationship(
@@ -191,6 +201,7 @@ class Service(Timestamped, Base):
     staff: Mapped[list["Staff"]] = relationship(secondary=staff_services, back_populates="services")
 
     __table_args__ = (
+        UniqueConstraint("salon_id", "external_ref", name="service_external_ref"),
         CheckConstraint("duration_minutes > 0", name="duration_positive"),
         CheckConstraint("price_cents >= 0", name="price_non_negative"),
         CheckConstraint(
@@ -311,6 +322,10 @@ class Booking(Timestamped, Base):
     )
     price_cents: Mapped[int] = mapped_column(Integer)
     deposit_cents: Mapped[int] = mapped_column(Integer, default=0)
+    # Pagado por adelantado en el salón, sin contar Mercado Pago. Lo informa Gestión.
+    collected_cents: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    # El salón ya cobró la venta: no falta nada, aunque los montos no cierren.
+    settled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     hold_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     client_notes: Mapped[str | None] = mapped_column(Text)
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -336,6 +351,18 @@ class Booking(Timestamped, Base):
             where=text("status IN ('pending_deposit', 'confirmed')"),
         ),
     )
+
+    # Las dos necesitan `payments` cargado.
+    @property
+    def paid_cents(self) -> int:
+        """Acreditado por Mercado Pago. Solo sube: una devolución no lo baja."""
+        return sum(p.amount_cents for p in self.payments if p.approved_at)
+
+    @property
+    def due_cents(self) -> int:
+        if self.settled:
+            return 0
+        return max(self.price_cents - self.paid_cents - self.collected_cents, 0)
 
 
 class MercadoPagoAccount(Timestamped, Base):
@@ -411,6 +438,8 @@ class Payment(Timestamped, Base):
         Enum(PaymentStatus, name="payment_status"), default=PaymentStatus.pending
     )
     amount_cents: Mapped[int] = mapped_column(Integer)
+    # Primera vez que se acreditó. No se borra al devolverlo.
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     raw: Mapped[dict | None] = mapped_column(JSONB)
 
     booking: Mapped[Booking] = relationship(back_populates="payments")
@@ -477,6 +506,18 @@ class GestionIntegration(Timestamped, Base):
     last_error: Mapped[str | None] = mapped_column(Text)
 
 
+class GestionConnectCode(Base):
+    """Código vigente para conectar con un toque (uno por salón). Solo se guarda el hash."""
+
+    __tablename__ = "gestion_connect_codes"
+
+    salon_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("salons.id", ondelete="CASCADE"), primary_key=True
+    )
+    code_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 OWN_BLOCK_PREFIX = "app:"
 
 
@@ -507,13 +548,17 @@ class StaffBlock(Timestamped, Base):
 
 class OutboxEvent(Base):
     """Bandeja de salida (patrón outbox): se escribe en la misma transacción que el
-    cambio del turno y el worker la entrega a Gestión con reintentos."""
+    cambio y el worker la entrega a Gestión con reintentos. Es de un turno o de un horario
+    ocupado (`block_id`, sin clave foránea: el aviso de borrado sobrevive al horario)."""
 
     __tablename__ = "outbox_events"
 
     id: Mapped[uuid.UUID] = _uuid()
     salon_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("salons.id", ondelete="CASCADE"))
-    booking_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("bookings.id", ondelete="CASCADE"))
+    booking_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("bookings.id", ondelete="CASCADE")
+    )
+    block_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     event_type: Mapped[str] = mapped_column(String(40))
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     next_attempt_at: Mapped[datetime] = mapped_column(

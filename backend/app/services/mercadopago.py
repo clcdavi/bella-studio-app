@@ -7,6 +7,7 @@ La plataforma puede cobrar una comisión (`marketplace_fee`).
 import hashlib
 import hmac
 import logging
+import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import quote, urlencode
@@ -146,12 +147,12 @@ async def access_token(db: AsyncSession, account: MercadoPagoAccount) -> str:
 
 
 # ---------- Pagos ----------
-async def create_deposit_preference(
-    token: str, booking: Booking, title: str, salon_id: str
+async def create_preference(
+    token: str, booking: Booking, title: str, amount_cents: int, expires_at: datetime | None
 ) -> dict[str, Any]:
     s = get_settings()
     base = s.public_base_url.rstrip("/")
-    amount = round(booking.deposit_cents / 100, 2)
+    amount = round(amount_cents / 100, 2)
     body: dict[str, Any] = {
         "items": [
             {
@@ -163,7 +164,7 @@ async def create_deposit_preference(
             }
         ],
         "external_reference": str(booking.id),
-        "notification_url": f"{base}/api/v1/payments/mp/webhook?salon_id={salon_id}",
+        "notification_url": f"{base}/api/v1/payments/mp/webhook?salon_id={booking.salon_id}",
         "back_urls": {
             k: f"{base}/api/v1/payments/mp/return?result={k}"
             for k in ("success", "pending", "failure")
@@ -171,11 +172,9 @@ async def create_deposit_preference(
         "auto_return": "approved",
         "statement_descriptor": "BELLA STUDIO",
     }
-    if booking.hold_expires_at:
+    if expires_at:
         body["expires"] = True
-        body["expiration_date_to"] = booking.hold_expires_at.astimezone(UTC).isoformat(
-            timespec="milliseconds"
-        )
+        body["expiration_date_to"] = expires_at.astimezone(UTC).isoformat(timespec="milliseconds")
     if s.mp_marketplace_fee_percent > 0:
         body["marketplace_fee"] = round(amount * s.mp_marketplace_fee_percent / 100, 2)
     r = await _request(
@@ -184,7 +183,8 @@ async def create_deposit_preference(
         json=body,
         headers={
             "Authorization": f"Bearer {token}",
-            "X-Idempotency-Key": f"deposit-{booking.id}",
+            # Un enlace nuevo por pedido: el mismo turno puede pagar la seña y después el resto.
+            "X-Idempotency-Key": str(uuid.uuid4()),
         },
     )
     if r.status_code >= 400:

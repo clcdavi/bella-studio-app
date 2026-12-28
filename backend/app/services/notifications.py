@@ -115,13 +115,42 @@ async def booking_cancelled(booking_id: uuid.UUID, by_client: bool) -> None:
         )
 
 
+def _money(cents: int) -> str:
+    return "$" + f"{round(cents / 100):,}".replace(",", ".")
+
+
+async def payment_received(booking_id: uuid.UUID, amount_cents: int) -> None:
+    b = await _load(booking_id)
+    if not b:
+        return
+    await send_to_users(
+        [b.salon.owner_id],
+        f"Pago recibido: {_money(amount_cents)}",
+        f"{b.client.full_name} · {b.service.name} · {when(b, b.salon.timezone)}",
+        {"type": "booking", "booking_id": str(b.id), "salon_id": str(b.salon_id)},
+    )
+
+
+async def overpaid(booking_id: uuid.UUID, excess_cents: int) -> None:
+    b = await _load(booking_id)
+    if not b:
+        return
+    await send_to_users(
+        [b.salon.owner_id],
+        f"Te pagaron {_money(excess_cents)} de más",
+        f"{b.client.full_name} · {b.service.name} · {when(b, b.salon.timezone)}. "
+        "Devolvelo desde Mercado Pago.",
+        {"type": "booking", "booking_id": str(b.id), "salon_id": str(b.salon_id)},
+    )
+
+
 async def refund_needed(booking_id: uuid.UUID) -> None:
     b = await _load(booking_id)
     if not b:
         return
     await send_to_users(
         [b.salon.owner_id],
-        "Tenés que devolver una seña",
+        "Tenés que devolver un pago",
         f"{b.client.full_name} · {b.service.name} · {when(b, b.salon.timezone)}. "
         "Devolvela desde Mercado Pago.",
         {"type": "booking", "booking_id": str(b.id), "salon_id": str(b.salon_id)},

@@ -26,6 +26,7 @@ from app.models import (
     OWN_BLOCK_PREFIX,
     Booking,
     BookingStatus,
+    GestionIntegration,
     Promotion,
     ReviewStatus,
     Salon,
@@ -173,6 +174,24 @@ async def upload_image(salon: OwnedSalon, file: UploadFile = File(...)) -> dict[
 
 
 # ---------- Servicios ----------
+FROM_GESTION = "Se cambia en Gestión"
+
+
+async def _linked(db: DB, salon: Salon) -> bool:
+    """Gestión manda los nombres, precios y duraciones de este salón."""
+    return get_settings().gestion_catalog_enabled and bool(
+        await db.scalar(
+            select(GestionIntegration.id).where(GestionIntegration.salon_id == salon.id)
+        )
+    )
+
+
+def _service_out(service: Service, linked: bool) -> ServiceOwnerOut:
+    out = ServiceOwnerOut.model_validate(service)
+    out.from_gestion = linked and service.external_ref is not None
+    return out
+
+
 async def _owned_service(db: DB, salon: Salon, service_id: uuid.UUID) -> Service:
     service = await db.scalar(
         select(Service)
@@ -185,15 +204,15 @@ async def _owned_service(db: DB, salon: Salon, service_id: uuid.UUID) -> Service
 
 
 @router.get("/salons/{salon_id}/services", response_model=list[ServiceOwnerOut])
-async def list_services(salon: OwnedSalon, db: DB) -> list[Service]:
-    return list(
-        await db.scalars(
-            select(Service)
-            .where(Service.salon_id == salon.id)
-            .options(selectinload(Service.photos))
-            .order_by(Service.position, Service.name)
-        )
+async def list_services(salon: OwnedSalon, db: DB) -> list[ServiceOwnerOut]:
+    linked = await _linked(db, salon)
+    rows = await db.scalars(
+        select(Service)
+        .where(Service.salon_id == salon.id)
+        .options(selectinload(Service.photos))
+        .order_by(Service.position, Service.name)
     )
+    return [_service_out(s, linked) for s in rows]
 
 
 @router.post(
@@ -211,12 +230,18 @@ async def create_service(data: ServiceIn, salon: OwnedSalon, db: DB) -> Service:
 @router.patch("/salons/{salon_id}/services/{service_id}", response_model=ServiceOwnerOut)
 async def update_service(
     service_id: uuid.UUID, data: ServiceUpdate, salon: OwnedSalon, db: DB
-) -> Service:
+) -> ServiceOwnerOut:
     service = await _owned_service(db, salon, service_id)
-    for key, value in data.model_dump(exclude_unset=True).items():
+    changes = data.model_dump(exclude_unset=True)
+    linked = await _linked(db, salon)
+    if linked and service.external_ref:
+        for key in ("name", "price_cents", "duration_minutes"):
+            if key in changes and changes[key] != getattr(service, key):
+                raise HTTPException(status.HTTP_409_CONFLICT, FROM_GESTION)
+    for key, value in changes.items():
         setattr(service, key, value)
     await db.commit()
-    return await _owned_service(db, salon, service_id)
+    return _service_out(await _owned_service(db, salon, service_id), linked)
 
 
 @router.delete("/salons/{salon_id}/services/{service_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -262,7 +287,7 @@ async def delete_photo(
 
 
 # ---------- Staff ----------
-def _staff_out(member: Staff) -> StaffOwnerOut:
+def _staff_out(member: Staff, linked: bool) -> StaffOwnerOut:
     return StaffOwnerOut(
         id=member.id,
         name=member.name,
@@ -274,6 +299,7 @@ def _staff_out(member: Staff) -> StaffOwnerOut:
             ScheduleBlock(weekday=b.weekday, start_time=b.start_time, end_time=b.end_time)
             for b in sorted(member.schedule, key=lambda b: (b.weekday, b.start_time))
         ],
+        from_gestion=linked and member.external_ref is not None,
     )
 
 
@@ -341,7 +367,8 @@ async def list_staff(salon: OwnedSalon, db: DB) -> list[StaffOwnerOut]:
         .options(selectinload(Staff.services), selectinload(Staff.schedule))
         .order_by(Staff.name)
     )
-    return [_staff_out(m) for m in rows]
+    linked = await _linked(db, salon)
+    return [_staff_out(m, linked) for m in rows]
 
 
 @router.post(
@@ -352,7 +379,7 @@ async def create_staff(data: StaffIn, salon: OwnedSalon, db: DB) -> StaffOwnerOu
     await _apply_staff(db, salon, member, data)
     db.add(member)
     await db.commit()
-    return _staff_out(await _owned_staff(db, salon, member.id))
+    return _staff_out(await _owned_staff(db, salon, member.id), await _linked(db, salon))
 
 
 @router.put("/salons/{salon_id}/staff/{staff_id}", response_model=StaffOwnerOut)
@@ -360,9 +387,12 @@ async def replace_staff(
     staff_id: uuid.UUID, data: StaffIn, salon: OwnedSalon, db: DB
 ) -> StaffOwnerOut:
     member = await _owned_staff(db, salon, staff_id)
+    linked = await _linked(db, salon)
+    if linked and member.external_ref and data.name != member.name:
+        raise HTTPException(status.HTTP_409_CONFLICT, FROM_GESTION)
     await _apply_staff(db, salon, member, data)
     await db.commit()
-    return _staff_out(await _owned_staff(db, salon, staff_id))
+    return _staff_out(await _owned_staff(db, salon, staff_id), linked)
 
 
 # ---------- Promos ----------
@@ -485,7 +515,9 @@ async def set_booking_status(
         await booking_rules.cancel(db, booking)
     booking.status = data.status
     if data.status == BookingStatus.confirmed:
-        booking.hold_expires_at = None  # seña recibida (manual hasta integrar Mercado Pago)
+        booking.hold_expires_at = None
+        # Seña recibida a mano: se descuenta de lo que falta. Gestión puede corregirla.
+        booking.collected_cents = max(booking.collected_cents, booking.deposit_cents)
     granted = data.status == BookingStatus.completed and await loyalty.grant_booking(db, booking)
     await gestion.enqueue(db, booking)
     await db.commit()
@@ -580,6 +612,8 @@ async def create_block(data: OwnerBlockIn, salon: OwnedSalon, db: DB) -> OwnerBl
         note=(data.note or "").strip() or None,
     )
     db.add(block)
+    await db.flush()
+    await gestion.enqueue_block(db, block, "block.updated")
     name = staff[0].name if data.staff_id else None
     await db.commit()
     return _block_out(block, name)
@@ -594,6 +628,7 @@ async def delete_block(block_id: uuid.UUID, salon: OwnedSalon, db: DB) -> Respon
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Horario no encontrado")
     if not block.external_id.startswith(OWN_BLOCK_PREFIX):
         raise HTTPException(status.HTTP_409_CONFLICT, "Este horario se libera desde Gestión")
+    await gestion.enqueue_block(db, block, "block.deleted")
     await db.delete(block)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

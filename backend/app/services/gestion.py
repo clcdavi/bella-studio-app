@@ -2,8 +2,8 @@
 
 - Gestión -> marketplace: API con clave por salón (bloqueos de horario, estados).
 - Marketplace -> Gestión: webhooks firmados con HMAC-SHA256, vía bandeja de salida
-  (outbox) con reintentos. El payload siempre es el estado actual del turno, así que
-  reenviar un evento es inofensivo (idempotente por `booking.id`).
+  (outbox) con reintentos. El payload siempre es el estado actual del turno u horario
+  ocupado, así que reenviar un evento es inofensivo (idempotente por su `id`).
 """
 
 import hashlib
@@ -16,18 +16,28 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import httpx
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, delete, or_, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.db import SessionLocal
-from app.models import Booking, GestionIntegration, OutboxEvent, StaffBlock
+from app.models import (
+    Booking,
+    GestionConnectCode,
+    GestionIntegration,
+    OutboxEvent,
+    Staff,
+    StaffBlock,
+)
 from app.services.crypto import decrypt, encrypt
 
 log = logging.getLogger(__name__)
 transport: httpx.AsyncBaseTransport | None = None  # inyectable en tests
 
 API_KEY_PREFIX = "bsk_"
+CONNECT_CODE_PREFIX = "bsc_"
+CONNECT_CODE_MINUTES = 10
 SIGNATURE_HEADER = "X-Bella-Signature"
 MAX_ATTEMPTS = 12
 TIMEOUT_SECONDS = 10
@@ -47,6 +57,38 @@ def apply_credentials(integration: GestionIntegration, api_key: str, webhook_sec
     integration.api_key_hash = hash_key(api_key)
     integration.api_key_prefix = api_key[:12]
     integration.webhook_secret_enc = encrypt(webhook_secret)
+
+
+# ---------- Conectar con un toque ----------
+async def new_connect_code(db: AsyncSession, salon_id: uuid.UUID) -> tuple[str, datetime]:
+    """Código de un solo uso. Pedir otro anula el anterior. No hace commit."""
+    code = CONNECT_CODE_PREFIX + secrets.token_urlsafe(32)
+    expires_at = datetime.now(UTC) + timedelta(minutes=CONNECT_CODE_MINUTES)
+    values = {"code_hash": hash_key(code), "expires_at": expires_at}
+    await db.execute(
+        insert(GestionConnectCode)
+        .values(salon_id=salon_id, **values)
+        .on_conflict_do_update(index_elements=[GestionConnectCode.salon_id], set_=values)
+    )
+    return code, expires_at
+
+
+def _valid_code(code: str) -> tuple:
+    return (
+        GestionConnectCode.code_hash == hash_key(code),
+        GestionConnectCode.expires_at > datetime.now(UTC),
+    )
+
+
+async def peek_connect_code(db: AsyncSession, code: str) -> uuid.UUID | None:
+    return await db.scalar(select(GestionConnectCode.salon_id).where(*_valid_code(code)))
+
+
+async def use_connect_code(db: AsyncSession, code: str) -> uuid.UUID | None:
+    """Gasta el código: si llegan dos pedidos juntos, solo uno lo consigue. No hace commit."""
+    return await db.scalar(
+        delete(GestionConnectCode).where(*_valid_code(code)).returning(GestionConnectCode.salon_id)
+    )
 
 
 # ---------- Firma ----------
@@ -95,16 +137,28 @@ async def blocked(
 
 
 # ---------- Outbox ----------
-async def enqueue(db: AsyncSession, booking: Booking, event_type: str = "booking.updated") -> bool:
-    """Encola el aviso si el salón tiene Gestión vinculada con webhook. No hace commit."""
-    has_webhook = await db.scalar(
+async def _has_webhook(db: AsyncSession, salon_id: uuid.UUID) -> bool:
+    found = await db.scalar(
         select(GestionIntegration.id).where(
-            GestionIntegration.salon_id == booking.salon_id,
+            GestionIntegration.salon_id == salon_id,
             GestionIntegration.is_active.is_(True),
             GestionIntegration.webhook_url.is_not(None),
         )
     )
-    if has_webhook is None:
+    return found is not None
+
+
+async def enqueue_block(db: AsyncSession, block: StaffBlock, event_type: str) -> bool:
+    """Igual que `enqueue`, para un horario ocupado cargado en la app. No hace commit."""
+    if not await _has_webhook(db, block.salon_id):
+        return False
+    db.add(OutboxEvent(salon_id=block.salon_id, block_id=block.id, event_type=event_type))
+    return True
+
+
+async def enqueue(db: AsyncSession, booking: Booking, event_type: str = "booking.updated") -> bool:
+    """Encola el aviso si el salón tiene Gestión vinculada con webhook. No hace commit."""
+    if not await _has_webhook(db, booking.salon_id):
         return False
     db.add(OutboxEvent(salon_id=booking.salon_id, booking_id=booking.id, event_type=event_type))
     return True
@@ -141,12 +195,15 @@ def booking_payload(b: Booking) -> dict:
         "ends_at": b.ends_at.isoformat(),
         "price_cents": b.price_cents,
         "deposit_cents": b.deposit_cents,
+        "paid_cents": b.paid_cents,
         "deposit_paid": any(p.status.value == "approved" for p in b.payments),
         "client_notes": b.client_notes,
         "service": {
             "id": str(b.service_id),
             "name": b.service.name,
-            "duration_minutes": b.service.duration_minutes,
+            # La de la reserva: la del servicio puede haber cambiado después.
+            "duration_minutes": int((b.ends_at - b.starts_at).total_seconds() // 60),
+            "external_ref": b.service.external_ref,
         },
         "staff": {
             "id": str(b.staff_id),
@@ -156,6 +213,21 @@ def booking_payload(b: Booking) -> dict:
         "client": {"name": b.client.full_name, "phone": b.client.phone},
         "updated_at": b.updated_at.isoformat() if b.updated_at else None,
     }
+
+
+def block_payload(block: StaffBlock, staff: Staff | None) -> dict:
+    return {
+        "id": str(block.id),
+        "starts_at": block.starts_at.isoformat(),
+        "ends_at": block.ends_at.isoformat(),
+        "note": block.note,
+        "staff": staff
+        and {"id": str(staff.id), "name": staff.name, "external_ref": staff.external_ref},
+    }
+
+
+def blocks_with_staff():
+    return select(StaffBlock, Staff).outerjoin(Staff, Staff.id == StaffBlock.staff_id)
 
 
 PAYLOAD_LOAD = (
@@ -202,22 +274,36 @@ async def deliver_pending(limit: int = 50) -> int:
             b.id: b
             for b in await db.scalars(
                 select(Booking)
-                .where(Booking.id.in_({e.booking_id for e in events}))
+                .where(Booking.id.in_({e.booking_id for e in events if e.booking_id}))
                 .options(*PAYLOAD_LOAD)
             )
         }
+        block_rows = await db.execute(
+            blocks_with_staff().where(StaffBlock.id.in_({e.block_id for e in events if e.block_id}))
+        )
+        blocks = {b.id: block_payload(b, member) for b, member in block_rows}
+
+        def content(event: OutboxEvent) -> dict | None:
+            if event.event_type == "block.deleted":
+                return {"block": {"id": str(event.block_id)}}
+            if event.block_id:  # ya liberado: lo informa su propio aviso
+                block = blocks.get(event.block_id)
+                return block and {"block": block}
+            booking = bookings.get(event.booking_id)
+            return booking and {"booking": booking_payload(booking)}
+
         async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS, transport=transport) as http:
             for event in events:
                 integration = integrations.get(event.salon_id)
-                booking = bookings.get(event.booking_id)
+                data = content(event)
                 if (
                     integration is None
                     or not integration.is_active
                     or not integration.webhook_url
-                    or booking is None
+                    or data is None
                 ):
                     event.delivered_at = now
-                    event.last_error = "descartado: integración inactiva"
+                    event.last_error = "descartado: integración inactiva o dato borrado"
                     continue
                 event.attempts += 1
                 body = json.dumps(
@@ -226,7 +312,7 @@ async def deliver_pending(limit: int = 50) -> int:
                         "type": event.event_type,
                         "salon_id": str(event.salon_id),
                         "created_at": event.created_at.isoformat(),
-                        "booking": booking_payload(booking),
+                        **data,
                     },
                     separators=(",", ":"),
                 ).encode()
